@@ -93,7 +93,7 @@ export default function App() {
   const [mode, setMode] = useState('livraison')
   const [pay, setPay] = useState(PAIEMENTS[0])
   const [ent, setEnt] = useState(null)
-  const [liste, setListe] = useState(null)
+  const [entreprises, setEntreprises] = useState(null)
   const [nav, setNav] = useState(NAV0)
   const [toasts, setToasts] = useState([])
   const [recu, setRecu] = useState(null)
@@ -145,7 +145,7 @@ export default function App() {
       if (slug) { const { data } = await sb.from('entreprises').select('*').eq('slug', slug).eq('actif', true).maybeSingle(); if (data) return choisir(data, false) }
       const { data } = await sb.from('entreprises').select('*').eq('actif', true).order('nom')
       if ((data || []).length === 1) return choisir(data[0])
-      setListe(data || [])
+      setEntreprises(data || [])
     })()
   }, [])
   const rafraichirSuivi = async () => {
@@ -283,7 +283,7 @@ export default function App() {
     <Fond scene="foret" />
     <header className="bar"><span className="logo">{config.nom}</span></header>
     <main className="pan"><h2>Choisissez votre boutique</h2>
-      {liste === null ? <div className="box">Chargement…</div> : liste.length === 0 ? <div className="box">Aucune boutique disponible pour le moment.</div> : liste.map(e => (
+      {entreprises === null ? <div className="box">Chargement…</div> : entreprises.length === 0 ? <div className="box">Aucune boutique disponible pour le moment.</div> : entreprises.map(e => (
         <motion.button key={e.id} className="box choix" whileTap={{ scale: .97 }} onClick={() => choisir(e)}>
           {e.logo ? <img className="lg" style={{ width: 44, height: 44 }} src={e.logo} alt="" /> : <span style={{ fontSize: '1.6rem' }}>🏪</span>}
           <span><b>{e.nom}</b><br /><span className="small">{[e.ville, e.type].filter(Boolean).join(' · ')}</span></span>
