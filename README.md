@@ -1,19 +1,14 @@
 # Application de vente pour une entreprise (modèle librairie)
 
-React + Vite + Supabase, installable sur le téléphone (PWA). Tous les fichiers sont au même niveau, sans dossiers.
+React + Vite + Supabase. Deux applications installables, tous les fichiers au même niveau :
+- Application client : adresse du site (ex. https://monsite.vercel.app). Pas de compte : nom + numéro de téléphone, reçu avec référence, suivi de commande.
+- Application boutique : adresse du site suivie de /admin.html. Connexion obligatoire (administrateur général et gestionnaires).
 
 ## Démarrage
-1. Supabase > SQL Editor : coller tout `schema.sql` et cliquer Run (relançable sans risque).
-2. Copier `.env.example` en `.env` et remplir l'URL et la clé du projet.
-3. `npm install` puis `npm run dev`.
-4. Créer un compte avec l'e-mail administrateur (voir `schema.sql`). Plus > Gestion > Équipe pour nommer des gestionnaires.
+1. Supabase > SQL Editor : coller tout `schema.sql`, Run. Puis créer le compte administrateur (Authentication > Users > Add user, cocher Auto Confirm, ou lancer `compte_admin.sql`).
+2. `.env` : VITE_SUPABASE_URL et VITE_SUPABASE_ANON_KEY (ou la clé publishable).
+3. `npm install`, `npm run dev`.
 
-## Installer sur le téléphone
-Ouvrir le site dans Chrome, puis Plus > Installer l'application (ou menu ⋮ > Installer l'application). L'application s'ouvre en plein écran.
-
-## Personnaliser pour un client
-`config.js` : nom, slogan, thème de départ, WhatsApp, numéro de paiement mobile, ville. Frais de livraison : Gestion > Réglages.
-Pour un nouveau client : nouveau projet Supabase, e-mail administrateur à changer dans `schema.sql` (2 endroits), un dépôt GitHub et un déploiement Vercel par client.
-
-## Mise en ligne
-Pousser le code sur GitHub, importer le dépôt dans Vercel, ajouter `VITE_SUPABASE_URL` et `VITE_SUPABASE_ANON_KEY`, déployer. Supabase > Authentication > URL Configuration : mettre l'adresse du site.
+## Vendre à une autre entreprise
+Nouveau projet Supabase, e-mail administrateur à changer dans `schema.sql` (2 endroits), un dépôt GitHub et un déploiement Vercel par client. Ensuite, tout se règle dans l'application boutique : Gestion > Réglages (nom, logo, slogan, ville, WhatsApp, paiement, thème, livraison), Stock (photos), Publicités.
+Seul le nom sous l'icône installée vient de `config.js`.

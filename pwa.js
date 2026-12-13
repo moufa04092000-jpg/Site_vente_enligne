@@ -1,7 +1,7 @@
 import zlib from 'node:zlib'
 import config from './config.js'
 
-const SW = `const C='app-v1';
+const SW = `const C='app-v2';
 self.addEventListener('install',()=>self.skipWaiting());
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{const r=e.request;if(r.method!=='GET'||new URL(r.url).origin!==location.origin)return;e.respondWith(fetch(r).then(res=>{const c=res.clone();caches.open(C).then(x=>x.put(r,c));return res}).catch(()=>caches.match(r).then(m=>m||caches.match('/'))))});`
@@ -19,13 +19,13 @@ const chunk = (type, data) => {
   const cr = Buffer.alloc(4); cr.writeUInt32BE(crc(td))
   return Buffer.concat([len, td, cr])
 }
-const png = s => {
+const png = (s, bg, ring, dot) => {
   const w = s * 4 + 1
   const raw = Buffer.alloc(s * w)
   for (let y = 0; y < s; y++) {
     for (let x = 0; x < s; x++) {
       const d = Math.hypot(x - s / 2, y - s / 2) / s
-      const col = d < .14 ? [193, 39, 45] : d > .24 && d < .31 ? [255, 255, 255] : [27, 47, 94]
+      const col = d < .14 ? dot : d > .24 && d < .31 ? ring : bg
       raw.set([...col, 255], y * w + 1 + x * 4)
     }
   }
@@ -33,18 +33,23 @@ const png = s => {
   h.writeUInt32BE(s, 0); h.writeUInt32BE(s, 4); h.set([8, 6, 0, 0, 0], 8)
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', h), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))])
 }
+const manifeste = (o, p, couleur) => JSON.stringify({
+  id: o.start, name: o.nom, short_name: o.court, start_url: o.start, scope: o.start,
+  display: 'standalone', display_override: ['fullscreen', 'standalone'], orientation: 'portrait',
+  background_color: couleur, theme_color: couleur, lang: 'fr',
+  icons: [
+    { src: `/icon-${p}192.png`, sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
+    { src: `/icon-${p}512.png`, sizes: '512x512', type: 'image/png', purpose: 'any maskable' }]
+})
+const VERT = [10, 138, 95], OR = [245, 185, 66], BLANC = [255, 255, 255], NOIR = [20, 20, 20]
 
 export const fichiers = () => ({
-  '/manifest.webmanifest': [JSON.stringify({
-    name: config.nom, short_name: config.nom.slice(0, 12), start_url: '/', scope: '/',
-    display: 'standalone', display_override: ['fullscreen', 'standalone'], orientation: 'portrait',
-    background_color: '#1b2f5e', theme_color: '#1b2f5e', lang: 'fr',
-    icons: [
-      { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
-      { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' }]
-  }), 'application/manifest+json'],
-  '/icon-192.png': [png(192), 'image/png'],
-  '/icon-512.png': [png(512), 'image/png'],
+  '/manifest.webmanifest': [manifeste({ start: '/', nom: config.nom, court: config.nom.slice(0, 12) }, '', '#0a8a5f'), 'application/manifest+json'],
+  '/manifest-admin.webmanifest': [manifeste({ start: '/admin.html', nom: config.nom + ' Gestion', court: 'Gestion' }, 'admin-', '#141414'), 'application/manifest+json'],
+  '/icon-192.png': [png(192, VERT, BLANC, OR), 'image/png'],
+  '/icon-512.png': [png(512, VERT, BLANC, OR), 'image/png'],
+  '/icon-admin-192.png': [png(192, NOIR, OR, VERT), 'image/png'],
+  '/icon-admin-512.png': [png(512, NOIR, OR, VERT), 'image/png'],
   '/sw.js': [SW, 'text/javascript']
 })
 

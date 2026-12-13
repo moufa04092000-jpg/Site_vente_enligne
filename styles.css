@@ -96,5 +96,8 @@ main{position:relative;z-index:1}
 @keyframes bob{50%{transform:translateY(-4px)}}
 .btn.y{animation:lueur 3s ease-in-out infinite}
 @keyframes lueur{50%{box-shadow:0 0 14px color-mix(in srgb,var(--o) 70%,transparent)}}
+.partage{margin:12px;padding:14px;border-radius:18px;background:#0e2a20;color:#fff;display:flex;align-items:center;gap:12px;justify-content:space-between;border:2px solid #f5b942aa}
+.partage b{display:block}
+.btn.wa{background:#25d366;color:#052e16}
 @media print{body *{visibility:hidden}.recu,.recu *{visibility:visible}.recu{position:absolute;left:0;top:0;width:100%;border:0}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

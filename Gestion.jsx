@@ -80,7 +80,7 @@ export default function Gestion({ cfg, profil, cats, tick, toast, rafraichir, vo
       </>)}
       {onglet === 'commandes' && cmds.map(c => (
         <div className="box nl" key={c.id}>
-          <div className="row"><b>n° {c.numero} · {c.nom_client}</b><span className="pr">{fcfa(c.total)}</span></div>
+          <div className="row"><b>n° {c.numero} · réf. {c.reference} · {c.nom_client}</b><span className="pr">{fcfa(c.total)}</span></div>
           <span className="small">{c.telephone} · {c.mode === 'retrait' ? 'Retrait en boutique' : c.adresse} · {c.paiement} · {new Date(c.created_at).toLocaleString('fr-FR')}</span>
           {c.lignes_commande.map(l => <span key={l.id}>{l.quantite} × {l.titre}{l.personnalisation ? ` — texte du cachet : « ${l.personnalisation} »` : ''}</span>)}
           <div className="row">
@@ -138,7 +138,7 @@ export default function Gestion({ cfg, profil, cats, tick, toast, rafraichir, vo
           <b>Réglages de la boutique</b>
           {[['nom', 'Nom de la boutique'], ['slogan', 'Slogan'], ['ville', 'Ville'], ['whatsapp', 'WhatsApp avec indicatif (ex. 22794567802)'], ['paiementNumero', 'Numéro de paiement mobile']].map(([k, l]) => (
             <label key={k} className="small">{l}<input value={rg[k] ?? cfg[k] ?? ''} onChange={e => setRg({ ...rg, [k]: e.target.value })} /></label>))}
-          <label className="small">Thème de départ<select value={rg.theme ?? cfg.theme} onChange={e => setRg({ ...rg, theme: e.target.value })}>{THEMES.map(t => <option key={t.id} value={t.id}>{t.nom}</option>)}</select></label>
+          <label className="small">Thème de la boutique (vu par les clients)<select value={rg.theme ?? cfg.theme} onChange={e => setRg({ ...rg, theme: e.target.value })}>{THEMES.map(t => <option key={t.id} value={t.id}>{t.nom}</option>)}</select></label>
           <span className="small">Logo de la boutique</span>
           <Photo valeur={rg.logo ?? cfg.logo} change={u => setRg({ ...rg, logo: u })} toast={toast} label="Choisir le logo" />
           <label className="small">Frais de livraison (FCFA)<input type="number" min="0" value={frais} onChange={e => setFrais(e.target.value)} required /></label>
