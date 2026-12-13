@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { sb } from './supabase'
-import config from './config.js'
+import config from './cfg.js'
 import { THEMES, appliquer } from './themes.js'
 import { parler, ecouter, ecouteDispo, analyser } from './voix.js'
 import { fcfa, Sheet, Auth } from './ui.jsx'
@@ -45,6 +45,7 @@ export default function App() {
   const [ecoute, setEcoute] = useState(false)
   const [installEvt, setInstallEvt] = useState(null)
   const [pubs, setPubs] = useState([])
+  const [cfg, setCfg] = useState(config)
 
   const go = n => { history.pushState(n, ''); setNav(n) }
   const ouvrir = m => go({ p: nav.p, m })
@@ -63,9 +64,11 @@ export default function App() {
     const [p, c, r, b] = await Promise.all([
       sb.from('produits').select('*').eq('actif', true).order('created_at', { ascending: false }),
       sb.from('categories').select('*').order('nom'),
-      sb.from('parametres').select('*').eq('cle', 'frais_livraison').maybeSingle(),
+      sb.from('parametres').select('*'),
       sb.from('publicites').select('*').eq('actif', true).order('created_at', { ascending: false })])
-    setProduits(p.data || []); setCats(c.data || []); setFrais(+(r.data?.valeur || 0)); setPubs(b.data || [])
+    setProduits(p.data || []); setCats(c.data || []); const m = Object.fromEntries((r.data || []).map(x => [x.cle, x.valeur]))
+    setFrais(+(m.frais_livraison || 0)); setPubs(b.data || []); setCfg({ ...config, ...m }); document.title = m.nom || config.nom
+    if (m.theme && !localStorage.getItem('theme')) setTheme(appliquer(m.theme, false))
   }
   useEffect(() => {
     charger()
@@ -138,7 +141,7 @@ export default function App() {
   const connexionRequise = <div className="box"><span>Connectez-vous pour voir cette page.</span><button className="btn" onClick={() => ouvrir('auth')}>Connexion</button></div>
 
   const page = () => {
-    if (nav.p === 'gestion' && gere) return <Gestion profil={profil} cats={cats} tick={notifs.length} toast={toast} rafraichir={charger} voirRecu={voirRecu} />
+    if (nav.p === 'gestion' && gere) return <Gestion cfg={cfg} profil={profil} cats={cats} tick={notifs.length} toast={toast} rafraichir={charger} voirRecu={voirRecu} />
     if (nav.p === 'commandes') return <div className="pan"><h2>Mes commandes</h2>{!user ? connexionRequise : mes.length === 0 ? <div className="box">Aucune commande pour le moment.</div> : mes.map(c => (
       <div className="box nl" key={c.id}>
         <div className="row"><b>Commande n° {c.numero}</b><span className="pr">{fcfa(c.total)}</span></div>
@@ -156,13 +159,14 @@ export default function App() {
       <button className="btn o" onClick={() => go({ p: 'guide', m: '' })}>🔊 Guide vocal</button>
       <button className="btn o" onClick={basculerVoix}>{voix ? '🔇 Désactiver' : '🔔 Activer'} la voix des alertes</button>
       <button className="btn o" onClick={installer}>📲 Installer l’application</button>
-      <a className="btn o" href={`https://wa.me/${config.whatsapp}`} target="_blank" rel="noreferrer">💬 Nous écrire sur WhatsApp</a>
+      <a className="btn o" href={`https://wa.me/${cfg.whatsapp}`} target="_blank" rel="noreferrer">💬 Nous écrire sur WhatsApp</a>
       {user ? <button className="btn o" onClick={() => sb.auth.signOut()}>Se déconnecter</button> : <button className="btn" onClick={() => ouvrir('auth')}>Connexion</button>}
     </div>
     return (<>
       <motion.section className="hero" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}>
-        <div className="stamp">{config.nom}<br />{config.ville}</div>
-        <h1>{config.slogan}</h1>
+        <div className="stamp">{cfg.nom}<br />{cfg.ville}</div>
+        <p style={{ position: 'relative', fontWeight: 600, marginBottom: 4 }}>Bienvenue{profil?.nom ? ', ' + profil.nom : ''} !</p>
+        <h1>{cfg.slogan}</h1>
         <div className="row" style={{ position: 'relative', marginTop: 12 }}>
           <input className="search" placeholder="Rechercher un produit" value={q} onChange={e => setQ(e.target.value)} />
           <motion.button whileTap={{ scale: .9 }} animate={ecoute ? { scale: [1, 1.15, 1] } : {}} transition={{ repeat: Infinity, duration: .8 }} className="ic mic" aria-label="Commander par la voix" onClick={micro}>🎤</motion.button>
@@ -170,7 +174,7 @@ export default function App() {
         {ecoute && <p className="small" style={{ position: 'relative', color: '#fff' }}>Je vous écoute… dites par exemple : deux cahiers et un cachet.</p>}
       </motion.section>
       <Pubs pubs={pubs} />
-      <div className="tuiles">{[['🔍', 'Chercher', () => document.querySelector('.search')?.focus()], ['🔏', 'Cachets', () => setCat(cats.find(c => /cachet/i.test(c.nom))?.id || '')], ['🧾', 'Commandes', () => go({ p: 'commandes', m: '' })], ['🛒', 'Panier', () => ouvrir('panier')], ['🎤', 'Voix', micro], ['🔊', 'Guide vocal', () => go({ p: 'guide', m: '' })], ['🎨', 'Thèmes', () => go({ p: 'themes', m: '' })], ['🔔', 'Alertes', () => go({ p: 'alertes', m: '' })], ['💬', 'WhatsApp', () => window.open('https://wa.me/' + config.whatsapp)]].map(([e, l, f], i) => (
+      <div className="tuiles">{[['🔍', 'Chercher', () => document.querySelector('.search')?.focus()], ['🔏', 'Cachets', () => setCat(cats.find(c => /cachet/i.test(c.nom))?.id || '')], ['🧾', 'Commandes', () => go({ p: 'commandes', m: '' })], ['🛒', 'Panier', () => ouvrir('panier')], ['🎤', 'Voix', micro], ['🔊', 'Guide vocal', () => go({ p: 'guide', m: '' })], ['🎨', 'Thèmes', () => go({ p: 'themes', m: '' })], ['🔔', 'Alertes', () => go({ p: 'alertes', m: '' })], ['💬', 'WhatsApp', () => window.open('https://wa.me/' + cfg.whatsapp)]].map(([e, l, f], i) => (
         <motion.button key={l} className="tuile" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * .04 }} whileTap={{ scale: .93 }} onClick={f}><i>{e}</i>{l}</motion.button>))}</div>
       <div className="chips">
         <button className={'chip' + (!cat ? ' on' : '')} onClick={() => setCat('')}>Tout</button>
@@ -192,7 +196,7 @@ export default function App() {
   return (<>
     <Fond scene={scene} />
     <header className="bar">
-      <span className="logo">{config.nom}</span>
+      <span className="logo">{cfg.logo && <img className="lg" src={cfg.logo} alt="" />}{cfg.nom}</span>
       {nav.p !== 'accueil' && <button className="btn o sm" onClick={fermer}>← Retour</button>}
     </header>
     <div className="toasts"><AnimatePresence>{toasts.map(t => (
@@ -223,7 +227,7 @@ export default function App() {
           <input name="tel" placeholder="Téléphone" defaultValue={profil?.telephone || ''} required />
           {mode === 'livraison' && <input name="adr" placeholder="Adresse de livraison" required />}
           <select value={pay} onChange={e => setPay(e.target.value)}>{PAIEMENTS.map(x => <option key={x}>{x}</option>)}</select>
-          {pay !== PAIEMENTS[0] && <span className="small">Envoyez {fcfa(sousTotal + fraisCmd)} par {pay} au {config.paiementNumero}, puis gardez le message de confirmation.</span>}
+          {pay !== PAIEMENTS[0] && <span className="small">Envoyez {fcfa(sousTotal + fraisCmd)} par {pay} au {cfg.paiementNumero}, puis gardez le message de confirmation.</span>}
           <div className="row"><span>Produits</span><span>{fcfa(sousTotal)}</span></div>
           <div className="row"><span>Livraison</span><span>{fcfa(fraisCmd)}</span></div>
           <div className="row"><b>Total</b><b className="pr">{fcfa(sousTotal + fraisCmd)}</b></div>
@@ -231,7 +235,7 @@ export default function App() {
         </form>}
       </Sheet>}
       {nav.m === 'auth' && <Sheet key="a" close={fermer}><Auth toast={toast} done={fermer} /></Sheet>}
-      {nav.m === 'recu' && recu && <Sheet key="r" close={fermer}><Recu c={recu} /></Sheet>}
+      {nav.m === 'recu' && recu && <Sheet key="r" close={fermer}><Recu c={recu} cfg={cfg} /></Sheet>}
     </AnimatePresence>
   </>)
 }

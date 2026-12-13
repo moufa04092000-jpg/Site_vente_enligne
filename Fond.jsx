@@ -1,5 +1,5 @@
 const SCENES = {
-  foret: { lucioles: 16, animaux: [['🦋', 1.4, 24, 0, 62], ['🦋', 1.1, 32, -11, 48], ['🦌', 2.4, 70, -20, 13], ['🦜', 1.5, 28, -6, 72]] },
+  foret: { lucioles: 16, feuilles: 9, animaux: [['🦋', 1.4, 24, 0, 62], ['🦋', 1.1, 32, -11, 48], ['🦌', 2.4, 70, -20, 13], ['🦜', 1.5, 28, -6, 72]] },
   savane: { soleil: 1, animaux: [['🦒', 3.2, 75, 0, 13], ['🐘', 3, 65, -22, 10], ['🦓', 2.4, 55, -38, 8], ['🦁', 2.2, 50, -10, 7], ['🕊️', 1.4, 26, -5, 68]] },
   desert: { soleil: 1, animaux: [['🐪', 3, 70, 0, 12], ['🐪', 2.4, 70, -9, 9], ['🦂', 1.3, 42, -20, 7]] },
   etoiles: { etoiles: 44, lune: 1, animaux: [['🦉', 2, 0, 0, 14], ['🦇', 1.3, 20, -4, 66]] },
@@ -22,6 +22,7 @@ export default function Fond({ scene }) {
       {s.lune && <div className="lune" />}
       {[...Array(s.etoiles || 0)].map((_, i) => <i key={'e' + i} className="etoile" style={{ left: (i * 37) % 100 + '%', top: (i * 53) % 60 + '%', animationDelay: (i % 7) * .4 + 's' }} />)}
       {[...Array(s.lucioles || 0)].map((_, i) => <i key={'l' + i} className="luciole" style={{ left: (i * 29 + 7) % 100 + '%', top: 30 + (i * 17) % 55 + '%', animationDelay: -(i % 6) * 1.3 + 's', animationDuration: 5 + (i % 4) + 's' }} />)}
+      {[...Array(s.feuilles || 0)].map((_, i) => <i key={'f' + i} className="feuille" style={{ left: (i * 13 + 4) % 100 + '%', animationDelay: -(i % 7) * 1.6 + 's', animationDuration: 9 + (i % 5) + 's' }}>🍃</i>)}
       {[...Array(s.bulles || 0)].map((_, i) => <i key={'b' + i} className="bulle" style={{ left: (i * 23 + 5) % 100 + '%', animationDelay: -(i % 8) * 1.1 + 's', animationDuration: 7 + (i % 5) + 's' }} />)}
       <svg className="sol" viewBox="0 0 400 120" preserveAspectRatio="none">{SOL[scene]}</svg>
       {s.animaux.map(([e, t, d, dl, b], i) => (

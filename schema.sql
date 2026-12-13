@@ -128,6 +128,16 @@ DROP POLICY IF EXISTS publicites_lecture ON public.publicites;
 CREATE POLICY publicites_lecture ON public.publicites FOR SELECT TO anon, authenticated USING (actif OR public.est_gestion());
 DROP POLICY IF EXISTS publicites_gestion ON public.publicites;
 CREATE POLICY publicites_gestion ON public.publicites FOR ALL TO authenticated USING (public.est_gestion()) WITH CHECK (public.est_gestion());
+DROP POLICY IF EXISTS parametres_ajout ON public.parametres;
+CREATE POLICY parametres_ajout ON public.parametres FOR INSERT TO authenticated WITH CHECK (public.mon_role() = 'admin');
+DROP POLICY IF EXISTS boutique_lecture ON storage.objects;
+CREATE POLICY boutique_lecture ON storage.objects FOR SELECT TO anon, authenticated USING (bucket_id = 'boutique');
+DROP POLICY IF EXISTS boutique_envoi ON storage.objects;
+CREATE POLICY boutique_envoi ON storage.objects FOR INSERT TO authenticated WITH CHECK (bucket_id = 'boutique' AND public.est_gestion());
+DROP POLICY IF EXISTS boutique_modif ON storage.objects;
+CREATE POLICY boutique_modif ON storage.objects FOR UPDATE TO authenticated USING (bucket_id = 'boutique' AND public.est_gestion());
+DROP POLICY IF EXISTS boutique_suppr ON storage.objects;
+CREATE POLICY boutique_suppr ON storage.objects FOR DELETE TO authenticated USING (bucket_id = 'boutique' AND public.est_gestion());
 DROP POLICY IF EXISTS notifs_lecture ON public.notifications;
 CREATE POLICY notifs_lecture ON public.notifications FOR SELECT TO authenticated USING (destinataire_id = auth.uid());
 DROP POLICY IF EXISTS notifs_modif ON public.notifications;
@@ -139,7 +149,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.categories, public.produits TO au
 GRANT SELECT, UPDATE ON public.profiles, public.commandes, public.notifications TO authenticated;
 GRANT SELECT ON public.lignes_commande TO authenticated;
 GRANT SELECT ON public.parametres TO anon, authenticated;
-GRANT UPDATE ON public.parametres TO authenticated;
+GRANT INSERT, UPDATE ON public.parametres TO authenticated;
 GRANT SELECT ON public.publicites TO anon;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.publicites TO authenticated;
 
@@ -162,6 +172,8 @@ IF EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime') AND
 ALTER PUBLICATION supabase_realtime ADD TABLE public.notifications;
 END IF;
 END $$;
+
+INSERT INTO storage.buckets (id, name, public) VALUES ('boutique', 'boutique', true) ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO public.parametres(cle, valeur) VALUES ('frais_livraison','500') ON CONFLICT (cle) DO NOTHING;
 

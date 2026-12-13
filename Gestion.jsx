@@ -1,18 +1,20 @@
 import { useEffect, useState } from 'react'
 import { sb } from './supabase'
-import { fcfa, Courbe } from './ui.jsx'
+import { fcfa, Courbe, Photo } from './ui.jsx'
+import { THEMES } from './themes.js'
 
 const STATUTS = ['en attente', 'confirmée', 'en livraison', 'livrée', 'annulée']
 const ROLES = ['client', 'gestionnaire', 'admin']
 const VIDE = { titre: '', prix: '', stock: '', seuil_alerte: '5', image_url: '', categorie_id: '', personnalisable: false }
 
-export default function Gestion({ profil, cats, tick, toast, rafraichir, voirRecu }) {
+export default function Gestion({ cfg, profil, cats, tick, toast, rafraichir, voirRecu }) {
   const [onglet, setOnglet] = useState('tableau')
   const [cmds, setCmds] = useState([])
   const [prods, setProds] = useState([])
   const [users, setUsers] = useState([])
   const [frais, setFrais] = useState('')
   const [nc, setNc] = useState('')
+  const [rg, setRg] = useState({})
   const [pubs, setPubs] = useState([])
   const [pf, setPf] = useState({ titre: '', texte: '', image_url: '', lien: '' })
   const [f, setF] = useState(VIDE)
@@ -21,8 +23,8 @@ export default function Gestion({ profil, cats, tick, toast, rafraichir, voirRec
     setCmds(c.data || [])
     const p = await sb.from('produits').select('*').order('titre')
     setProds(p.data || [])
-    const r = await sb.from('parametres').select('*').eq('cle', 'frais_livraison').maybeSingle()
-    setFrais(r.data?.valeur ?? '0')
+    const r = await sb.from('parametres').select('*')
+    setFrais((r.data || []).find(x => x.cle === 'frais_livraison')?.valeur ?? '0')
     const pb = await sb.from('publicites').select('*').order('created_at', { ascending: false })
     setPubs(pb.data || [])
     if (profil.role === 'admin') { const u = await sb.from('profiles').select('*').order('created_at'); setUsers(u.data || []) }
@@ -41,10 +43,12 @@ export default function Gestion({ profil, cats, tick, toast, rafraichir, voirRec
     if (error) return toast(error.message)
     setNc(''); toast('Type de fourniture ajouté ✅'); rafraichir()
   }
-  const sauverFrais = async e => {
+  const sauverReglages = async e => {
     e.preventDefault()
-    const { error } = await sb.from('parametres').update({ valeur: String(+frais) }).eq('cle', 'frais_livraison')
-    toast(error ? error.message : 'Frais de livraison enregistrés ✅')
+    const rows = [...Object.entries(rg), ['frais_livraison', frais]].map(([cle, valeur]) => ({ cle, valeur: String(valeur ?? '') }))
+    const { error } = await sb.from('parametres').upsert(rows, { onConflict: 'cle' })
+    if (error) return toast(error.message)
+    toast('Réglages enregistrés ✅'); setRg({}); rafraichir()
   }
   const ajouterPub = async e => {
     e.preventDefault()
@@ -96,7 +100,7 @@ export default function Gestion({ profil, cats, tick, toast, rafraichir, voirRec
           <input placeholder="Prix en FCFA" type="number" min="0" value={f.prix} onChange={e => setF({ ...f, prix: e.target.value })} required />
           <input placeholder="Stock" type="number" min="0" value={f.stock} onChange={e => setF({ ...f, stock: e.target.value })} required />
           <input placeholder="Stock minimal (alerte)" type="number" min="0" value={f.seuil_alerte} onChange={e => setF({ ...f, seuil_alerte: e.target.value })} required />
-          <input placeholder="Lien de la photo (facultatif)" value={f.image_url} onChange={e => setF({ ...f, image_url: e.target.value })} />
+          <Photo valeur={f.image_url} change={u => setF({ ...f, image_url: u })} toast={toast} />
           <select value={f.categorie_id} onChange={e => setF({ ...f, categorie_id: e.target.value })}><option value="">Type de fourniture</option>{cats.map(c => <option key={c.id} value={c.id}>{c.nom}</option>)}</select>
           <label className="row" style={{ justifyContent: 'flex-start' }}><input type="checkbox" checked={f.personnalisable} onChange={e => setF({ ...f, personnalisable: e.target.checked })} />Le client choisit le texte (cachet)</label>
           <button className="btn y">Ajouter le produit</button>
@@ -105,6 +109,7 @@ export default function Gestion({ profil, cats, tick, toast, rafraichir, voirRec
           <div className="box" key={p.id}>
             <div className="row"><b>{p.titre}</b><span className="pr">{fcfa(p.prix)}</span></div>
             <span className="small">{catNom(p)} · {p.actif ? 'visible' : 'masqué'}</span>
+            <Photo valeur={p.image_url} change={u => maj('produits', p.id, { image_url: u })} toast={toast} label="Changer la photo" />
             <div className="row">
               <label className="small">Stock<input type="number" min="0" defaultValue={p.stock} style={p.stock <= p.seuil_alerte ? { borderColor: 'var(--o)' } : {}} onBlur={e => +e.target.value !== p.stock && maj('produits', p.id, { stock: +e.target.value })} /></label>
               <label className="small">Minimum<input type="number" min="0" defaultValue={p.seuil_alerte} onBlur={e => +e.target.value !== p.seuil_alerte && maj('produits', p.id, { seuil_alerte: +e.target.value })} /></label>
@@ -120,7 +125,7 @@ export default function Gestion({ profil, cats, tick, toast, rafraichir, voirRec
           <b>Nouvelle publicité</b>
           <input placeholder="Titre" value={pf.titre} onChange={e => setPf({ ...pf, titre: e.target.value })} required />
           <input placeholder="Texte court" value={pf.texte} onChange={e => setPf({ ...pf, texte: e.target.value })} />
-          <input placeholder="Lien de l'image (facultatif)" value={pf.image_url} onChange={e => setPf({ ...pf, image_url: e.target.value })} />
+          <Photo valeur={pf.image_url} change={u => setPf({ ...pf, image_url: u })} toast={toast} label="Photo de la publicité" />
           <input placeholder="Lien à ouvrir au toucher (facultatif)" value={pf.lien} onChange={e => setPf({ ...pf, lien: e.target.value })} />
           <button className="btn y">Publier</button>
         </form>
@@ -129,9 +134,14 @@ export default function Gestion({ profil, cats, tick, toast, rafraichir, voirRec
             <div className="row"><button className="btn o sm" onClick={() => maj('publicites', p.id, { actif: !p.actif })}>{p.actif ? 'Masquer' : 'Afficher'}</button><button className="btn o sm" onClick={() => supprimerPub(p.id)}>Supprimer</button></div></div>))}
       </>)}
       {onglet === 'reglages' && (
-        <form className="box" onSubmit={sauverFrais}>
-          <b>Frais de livraison (FCFA)</b>
-          <input type="number" min="0" value={frais} onChange={e => setFrais(e.target.value)} required />
+        <form className="box" onSubmit={sauverReglages}>
+          <b>Réglages de la boutique</b>
+          {[['nom', 'Nom de la boutique'], ['slogan', 'Slogan'], ['ville', 'Ville'], ['whatsapp', 'WhatsApp avec indicatif (ex. 22794567802)'], ['paiementNumero', 'Numéro de paiement mobile']].map(([k, l]) => (
+            <label key={k} className="small">{l}<input value={rg[k] ?? cfg[k] ?? ''} onChange={e => setRg({ ...rg, [k]: e.target.value })} /></label>))}
+          <label className="small">Thème de départ<select value={rg.theme ?? cfg.theme} onChange={e => setRg({ ...rg, theme: e.target.value })}>{THEMES.map(t => <option key={t.id} value={t.id}>{t.nom}</option>)}</select></label>
+          <span className="small">Logo de la boutique</span>
+          <Photo valeur={rg.logo ?? cfg.logo} change={u => setRg({ ...rg, logo: u })} toast={toast} label="Choisir le logo" />
+          <label className="small">Frais de livraison (FCFA)<input type="number" min="0" value={frais} onChange={e => setFrais(e.target.value)} required /></label>
           <button className="btn">Enregistrer</button>
         </form>)}
     </div>

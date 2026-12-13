@@ -15,7 +15,7 @@ button,input,select{font:inherit;color:inherit}
 .btn:disabled{opacity:.4}
 .ic{border:1px solid var(--l);background:var(--c);border-radius:10px;width:34px;height:34px;font-size:.95rem;cursor:pointer;flex:none}
 .mic{width:42px;height:42px;font-size:1.1rem;border:0}
-.hero{margin:12px;padding:20px 16px;border-radius:20px;color:#fff;position:relative;overflow:hidden;background:var(--i)}
+.hero{margin:12px;padding:20px 16px;border-radius:20px;color:#fff;position:relative;overflow:hidden;background:linear-gradient(135deg,var(--i),color-mix(in srgb,var(--i) 60%,#000))}
 .hero:before{content:'';position:absolute;inset:0;background:repeating-linear-gradient(#ffffff1c 0 1px,transparent 1px 26px);animation:rule 12s linear infinite}
 @keyframes rule{to{background-position:0 52px}}
 .hero h1{position:relative;font-size:clamp(1.4rem,6vw,2.2rem);line-height:1.1;max-width:15ch;color:#fff}
@@ -87,5 +87,14 @@ main{position:relative;z-index:1}
 .pts{display:flex;gap:4px;margin-top:6px}
 .pts i{width:14px;height:4px;border-radius:3px;background:currentColor;opacity:.35}
 .pts i.on{opacity:1}
+.lg{height:26px;width:26px;border-radius:7px;object-fit:cover;vertical-align:middle;margin-right:8px}
+.feuille{position:absolute;top:-30px;font-style:normal;font-size:1.1rem;animation:tombe 10s linear infinite}
+@keyframes tombe{to{transform:translate(70px,110vh) rotate(360deg)}}
+.tuile i{animation:bob 3s ease-in-out infinite}
+.tuile:nth-child(2n) i{animation-delay:-1s}
+.tuile:nth-child(3n) i{animation-delay:-2s}
+@keyframes bob{50%{transform:translateY(-4px)}}
+.btn.y{animation:lueur 3s ease-in-out infinite}
+@keyframes lueur{50%{box-shadow:0 0 14px color-mix(in srgb,var(--o) 70%,transparent)}}
 @media print{body *{visibility:hidden}.recu,.recu *{visibility:visible}.recu{position:absolute;left:0;top:0;width:100%;border:0}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

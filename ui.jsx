@@ -24,7 +24,10 @@ export function Auth({ toast, done }) {
     const r = inscr
       ? await sb.auth.signUp({ email, password, options: { data: { nom: f.get('nom') } } })
       : await sb.auth.signInWithPassword({ email, password })
-    if (r.error) return toast(r.error.message)
+    if (r.error) {
+      const m = r.error.message
+      return toast(m === 'Invalid login credentials' ? 'Mot de passe incorrect, ou compte pas encore créé. Touchez « Pas encore de compte ? » pour le créer.' : m === 'Email not confirmed' ? 'Confirmez d’abord votre e-mail (lien reçu dans votre boîte).' : m)
+    }
     done()
   }
   return (
@@ -49,5 +52,35 @@ export function Courbe({ data }) {
       <motion.polyline points={ligne} fill="none" stroke="var(--i)" strokeWidth="3" strokeLinejoin="round" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 1.2 }} />
       {pts.map((p, i) => <circle key={i} cx={p[0]} cy={p[1]} r="3.5" fill="var(--o)"><title>{data[i].j} : {fcfa(data[i].v)}</title></circle>)}
     </svg>
+  )
+}
+
+export async function televerser(fichier) {
+  const img = await new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = ko; i.src = URL.createObjectURL(fichier) })
+  const k = Math.min(1, 900 / Math.max(img.width, img.height))
+  const cv = document.createElement('canvas')
+  cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k)
+  cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height)
+  const blob = await new Promise(ok => cv.toBlob(ok, 'image/jpeg', .82))
+  const nom = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`
+  const { error } = await sb.storage.from('boutique').upload(nom, blob, { contentType: 'image/jpeg' })
+  if (error) throw error
+  return sb.storage.from('boutique').getPublicUrl(nom).data.publicUrl
+}
+
+export function Photo({ valeur, change, toast, label = 'Choisir une photo' }) {
+  const [charge, setCharge] = useState(false)
+  const choisir = async e => {
+    const f = e.target.files[0]
+    if (!f) return
+    setCharge(true)
+    try { change(await televerser(f)); toast('Photo envoyée ✅') } catch (err) { toast(err.message || 'Envoi impossible') }
+    setCharge(false); e.target.value = ''
+  }
+  return (
+    <div className="row" style={{ justifyContent: 'flex-start' }}>
+      {valeur && <img src={valeur} alt="" style={{ width: 44, height: 44, borderRadius: 10, objectFit: 'cover' }} />}
+      <label className="btn o sm">{charge ? 'Envoi…' : label}<input type="file" accept="image/*" hidden onChange={choisir} /></label>
+    </div>
   )
 }
