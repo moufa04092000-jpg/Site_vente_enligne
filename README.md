@@ -12,3 +12,6 @@ React + Vite + Supabase. Deux applications installables, tous les fichiers au m�
 ## Vendre à une autre entreprise
 Nouveau projet Supabase, e-mail administrateur à changer dans `schema.sql` (2 endroits), un dépôt GitHub et un déploiement Vercel par client. Ensuite, tout se règle dans l'application boutique : Gestion > Réglages (nom, logo, slogan, ville, WhatsApp, paiement, thème, livraison), Stock (photos), Publicités.
 Seul le nom sous l'icône installée vient de `config.js`.
+
+## Alertes même application fermée (push)
+1. Lancer `schema.sql`. 2. Edge Functions > nouvelle fonction `push` : coller `push.ts`, désactiver la vérification JWT. 3. Edge Functions > Secrets : ajouter les 4 lignes de `push_secrets.txt`. 4. Lancer `push_activation.sql`. 5. Application boutique > Plus > Activer les alertes.

@@ -7,6 +7,8 @@ CREATE TABLE IF NOT EXISTS public.parametres (cle text PRIMARY KEY, valeur text 
 CREATE TABLE IF NOT EXISTS public.publicites (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), titre text NOT NULL, texte text, image_url text, lien text, actif boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS public.boutiques (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), nom text NOT NULL, adresse text, telephone text, latitude double precision NOT NULL, longitude double precision NOT NULL, actif boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS public.messages_vocaux (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), nom text NOT NULL, telephone text NOT NULL, audio_path text NOT NULL, duree integer NOT NULL DEFAULT 0, lu boolean NOT NULL DEFAULT false, created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS public.push_abonnements (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE, endpoint text NOT NULL UNIQUE, abonnement jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS public.secrets_serveur (cle text PRIMARY KEY, valeur text NOT NULL);
 CREATE TABLE IF NOT EXISTS public.notifications (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), destinataire_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE, message text NOT NULL, commande_id uuid REFERENCES public.commandes(id) ON DELETE CASCADE, lue boolean NOT NULL DEFAULT false, created_at timestamptz NOT NULL DEFAULT now());
 
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS telephone text;
@@ -109,6 +111,24 @@ END $$;
 DROP TRIGGER IF EXISTS messages_vocaux_notif ON public.messages_vocaux;
 CREATE TRIGGER messages_vocaux_notif AFTER INSERT ON public.messages_vocaux FOR EACH ROW EXECUTE FUNCTION public.notifier_vocal();
 
+CREATE OR REPLACE FUNCTION public.envoyer_push() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+v_url text;
+v_secret text;
+BEGIN
+SELECT valeur INTO v_url FROM public.secrets_serveur WHERE cle = 'push_url';
+SELECT valeur INTO v_secret FROM public.secrets_serveur WHERE cle = 'push_secret';
+IF v_url IS NOT NULL AND v_secret IS NOT NULL THEN
+PERFORM net.http_post(url := v_url, headers := jsonb_build_object('Content-Type', 'application/json', 'x-secret', v_secret), body := jsonb_build_object('user_id', new.destinataire_id, 'message', new.message));
+END IF;
+RETURN new;
+EXCEPTION WHEN OTHERS THEN
+RETURN new;
+END $$;
+
+DROP TRIGGER IF EXISTS notifications_push ON public.notifications;
+CREATE TRIGGER notifications_push AFTER INSERT ON public.notifications FOR EACH ROW EXECUTE FUNCTION public.envoyer_push();
+
 CREATE OR REPLACE FUNCTION public.notifier_statut() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 BEGIN
 IF new.statut IS DISTINCT FROM old.statut AND new.client_id IS NOT NULL THEN
@@ -129,6 +149,8 @@ ALTER TABLE public.notifications ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.parametres ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.boutiques ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.messages_vocaux ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.push_abonnements ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.secrets_serveur ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.publicites ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS profiles_lecture ON public.profiles;
@@ -187,6 +209,8 @@ DROP POLICY IF EXISTS stockage_vocaux_lecture ON storage.objects;
 CREATE POLICY stockage_vocaux_lecture ON storage.objects FOR SELECT TO authenticated USING (bucket_id = 'vocaux' AND public.est_gestion());
 DROP POLICY IF EXISTS stockage_vocaux_suppr ON storage.objects;
 CREATE POLICY stockage_vocaux_suppr ON storage.objects FOR DELETE TO authenticated USING (bucket_id = 'vocaux' AND public.est_gestion());
+DROP POLICY IF EXISTS push_perso ON public.push_abonnements;
+CREATE POLICY push_perso ON public.push_abonnements FOR ALL TO authenticated USING (user_id = auth.uid()) WITH CHECK (user_id = auth.uid());
 DROP POLICY IF EXISTS notifs_lecture ON public.notifications;
 CREATE POLICY notifs_lecture ON public.notifications FOR SELECT TO authenticated USING (destinataire_id = auth.uid());
 DROP POLICY IF EXISTS notifs_modif ON public.notifications;
@@ -205,6 +229,7 @@ GRANT SELECT ON public.boutiques TO anon;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.boutiques TO authenticated;
 GRANT INSERT ON public.messages_vocaux TO anon, authenticated;
 GRANT SELECT, UPDATE, DELETE ON public.messages_vocaux TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.push_abonnements TO authenticated;
 
 DO $$
 BEGIN
@@ -233,6 +258,13 @@ UPDATE public.commandes SET reference = upper(substr(md5(id::text), 1, 6)) WHERE
 
 INSERT INTO storage.buckets (id, name, public) VALUES ('boutique', 'boutique', true) ON CONFLICT (id) DO NOTHING;
 INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types) VALUES ('vocaux', 'vocaux', false, 3000000, ARRAY['audio/webm','audio/mp4','audio/ogg','audio/mpeg','audio/aac']) ON CONFLICT (id) DO NOTHING;
+
+DO $$
+BEGIN
+CREATE EXTENSION IF NOT EXISTS pg_net;
+EXCEPTION WHEN OTHERS THEN
+NULL;
+END $$;
 
 INSERT INTO public.parametres(cle, valeur) VALUES ('frais_livraison','500') ON CONFLICT (cle) DO NOTHING;
 

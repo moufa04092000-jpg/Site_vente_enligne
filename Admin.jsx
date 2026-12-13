@@ -11,15 +11,25 @@ import Recu from './Recu.jsx'
 
 const ITEMS = [['gestion', '📊', 'Gestion'], ['alertes', '🔔', 'Alertes'], ['plus', '☰', 'Plus']]
 const NAV0 = { p: 'gestion', m: '' }
+const debloquerSon = () => {
+  try { const C = window.AudioContext || window.webkitAudioContext; window.sonCtx = window.sonCtx || new C(); window.sonCtx.resume() } catch {}
+}
+window.addEventListener('pointerdown', debloquerSon)
+const b64 = s => Uint8Array.from(atob((s + '='.repeat((4 - s.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))
 const alerter = msg => {
-  try { navigator.vibrate?.([200, 100, 200]) } catch {}
+  try { navigator.vibrate?.([300, 150, 300, 150, 300]) } catch {}
   try {
-    const a = new (window.AudioContext || window.webkitAudioContext)()
-    const o = a.createOscillator(); const g = a.createGain()
-    o.connect(g); g.connect(a.destination); o.frequency.value = 880; g.gain.value = .15
-    o.start(); setTimeout(() => { o.stop(); a.close() }, 350)
+    const c = window.sonCtx
+    if (c) {
+      c.resume()
+      ;[880, 1175, 880].forEach((f, i) => {
+        const o = c.createOscillator(), g = c.createGain()
+        o.connect(g); g.connect(c.destination); o.frequency.value = f; g.gain.value = .3
+        o.start(c.currentTime + i * .25); o.stop(c.currentTime + i * .25 + .2)
+      })
+    }
   } catch {}
-  if ('Notification' in window && Notification.permission === 'granted') navigator.serviceWorker?.ready.then(r => r.showNotification(config.nom, { body: msg, icon: '/icon-admin-192.png', tag: 'alerte' }))
+  if ('Notification' in window && Notification.permission === 'granted') navigator.serviceWorker?.ready.then(r => r.showNotification(config.nom, { body: msg, icon: '/icon-admin-192.png', vibrate: [300, 150, 300], tag: 'alerte', renotify: true }))
 }
 
 export default function Admin() {
@@ -34,6 +44,7 @@ export default function Admin() {
   const [recu, setRecu] = useState(null)
   const [theme, setTheme] = useState(localStorage.getItem('theme') || config.theme)
   const [voix, setVoix] = useState(localStorage.getItem('voix') === '1')
+  const [perm, setPerm] = useState('Notification' in window ? Notification.permission : 'denied')
   const [installEvt, setInstallEvt] = useState(window.installEvt || null)
 
   const go = n => { history.pushState(n, ''); setNav(n) }
@@ -77,10 +88,22 @@ export default function Admin() {
     setNotifs(notifs.map(n => ({ ...n, lue: true })))
   }
   const installer = () => { if (installEvt) { installEvt.prompt(); setInstallEvt(null); window.installEvt = null } }
-  const activerNotifs = async () => {
+  const activerAlertes = async () => {
+    debloquerSon()
     if (!('Notification' in window)) return toast('Non disponible sur ce téléphone.')
     const r = await Notification.requestPermission()
-    toast(r === 'granted' ? 'Notifications activées ✅' : 'Notifications refusées.')
+    setPerm(r)
+    if (r !== 'granted') return toast('Notifications refusées. Autorisez-les dans les réglages du téléphone.')
+    alerter('Alerte de test : tout fonctionne ✅')
+    try {
+      if (cfg.vapid_public && 'PushManager' in window) {
+        const reg = await navigator.serviceWorker.ready
+        const abo = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(cfg.vapid_public) })
+        const { error } = await sb.from('push_abonnements').upsert({ user_id: user.id, endpoint: abo.endpoint, abonnement: abo.toJSON() }, { onConflict: 'endpoint' })
+        if (error) return toast(error.message)
+        toast('Alertes activées, même application fermée ✅')
+      } else toast('Alertes activées quand l’application est ouverte.')
+    } catch (e) { toast('Alertes actives dans l’application. Push indisponible : ' + (e.message || 'erreur')) }
   }
   const basculerVoix = () => { const v = !voix; setVoix(v); localStorage.setItem('voix', v ? '1' : '0'); if (v) parler('Voix activée') }
 
@@ -95,12 +118,13 @@ export default function Admin() {
       <div className="box"><b>{profil.nom || user.email}</b><span className="small">{profil.role}</span></div>
       <button className="btn o" onClick={() => go({ p: 'themes', m: '' })}>🎨 Thèmes de cette application</button>
       <button className="btn o" onClick={basculerVoix}>{voix ? '🔇 Désactiver' : '🔔 Activer'} la voix des alertes</button>
-      <button className="btn o" onClick={activerNotifs}>🔔 Activer les notifications du téléphone</button>
+      <button className="btn y" onClick={activerAlertes}>🔔 Activer les alertes (son et vibration)</button>
+      <button className="btn o" onClick={() => { debloquerSon(); alerter('Test d’alerte'); toast('Test d’alerte') }}>🔊 Tester l’alerte</button>
       <button className="btn o" onClick={() => go({ p: nav.p, m: 'installer' })}>📲 Installer l’application</button>
       <a className="btn o" href="/" target="_blank" rel="noreferrer">🛍️ Voir l’application client</a>
       <button className="btn o" onClick={() => sb.auth.signOut()}>Se déconnecter</button>
     </div>
-    return <Gestion cfg={cfg} profil={profil} cats={cats} tick={notifs.length} toast={toast} rafraichir={charger} voirRecu={c => { setRecu(c); go({ p: nav.p, m: 'recu' }) }} />
+    return <>{perm !== 'granted' && <div className="pan" style={{ paddingBottom: 0 }}><div className="box nl"><b>Alertes désactivées</b><span>Activez-les pour entendre un son et sentir une vibration à chaque commande.</span><button className="btn y" onClick={activerAlertes}>🔔 Activer les alertes</button></div></div>}<Gestion cfg={cfg} profil={profil} cats={cats} tick={notifs.length} toast={toast} rafraichir={charger} voirRecu={c => { setRecu(c); go({ p: nav.p, m: 'recu' }) }} /></>
   }
 
   return (<>
