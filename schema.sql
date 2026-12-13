@@ -4,6 +4,7 @@ CREATE TABLE IF NOT EXISTS public.produits (id uuid PRIMARY KEY DEFAULT gen_rand
 CREATE TABLE IF NOT EXISTS public.commandes (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), client_id uuid REFERENCES public.profiles(id) ON DELETE SET NULL, nom_client text NOT NULL, telephone text NOT NULL, adresse text NOT NULL, total integer NOT NULL DEFAULT 0, statut text NOT NULL DEFAULT 'en attente', created_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS public.lignes_commande (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), commande_id uuid NOT NULL REFERENCES public.commandes(id) ON DELETE CASCADE, produit_id uuid REFERENCES public.produits(id) ON DELETE SET NULL, titre text NOT NULL, prix integer NOT NULL, quantite integer NOT NULL CHECK (quantite > 0));
 CREATE TABLE IF NOT EXISTS public.parametres (cle text PRIMARY KEY, valeur text NOT NULL);
+CREATE TABLE IF NOT EXISTS public.publicites (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), titre text NOT NULL, texte text, image_url text, lien text, actif boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS public.notifications (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), destinataire_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE, message text NOT NULL, commande_id uuid REFERENCES public.commandes(id) ON DELETE CASCADE, lue boolean NOT NULL DEFAULT false, created_at timestamptz NOT NULL DEFAULT now());
 
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS telephone text;
@@ -97,6 +98,7 @@ ALTER TABLE public.commandes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.lignes_commande ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.notifications ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.parametres ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.publicites ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS profiles_lecture ON public.profiles;
 CREATE POLICY profiles_lecture ON public.profiles FOR SELECT TO authenticated USING (id = auth.uid() OR public.est_gestion());
@@ -122,6 +124,10 @@ DROP POLICY IF EXISTS parametres_lecture ON public.parametres;
 CREATE POLICY parametres_lecture ON public.parametres FOR SELECT TO anon, authenticated USING (true);
 DROP POLICY IF EXISTS parametres_modif ON public.parametres;
 CREATE POLICY parametres_modif ON public.parametres FOR UPDATE TO authenticated USING (public.mon_role() = 'admin') WITH CHECK (public.mon_role() = 'admin');
+DROP POLICY IF EXISTS publicites_lecture ON public.publicites;
+CREATE POLICY publicites_lecture ON public.publicites FOR SELECT TO anon, authenticated USING (actif OR public.est_gestion());
+DROP POLICY IF EXISTS publicites_gestion ON public.publicites;
+CREATE POLICY publicites_gestion ON public.publicites FOR ALL TO authenticated USING (public.est_gestion()) WITH CHECK (public.est_gestion());
 DROP POLICY IF EXISTS notifs_lecture ON public.notifications;
 CREATE POLICY notifs_lecture ON public.notifications FOR SELECT TO authenticated USING (destinataire_id = auth.uid());
 DROP POLICY IF EXISTS notifs_modif ON public.notifications;
@@ -134,6 +140,8 @@ GRANT SELECT, UPDATE ON public.profiles, public.commandes, public.notifications 
 GRANT SELECT ON public.lignes_commande TO authenticated;
 GRANT SELECT ON public.parametres TO anon, authenticated;
 GRANT UPDATE ON public.parametres TO authenticated;
+GRANT SELECT ON public.publicites TO anon;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.publicites TO authenticated;
 
 DO $$
 BEGIN
@@ -156,6 +164,8 @@ END IF;
 END $$;
 
 INSERT INTO public.parametres(cle, valeur) VALUES ('frais_livraison','500') ON CONFLICT (cle) DO NOTHING;
+
+INSERT INTO public.publicites(titre, texte) SELECT 'Cachets personnalisés', 'Votre cachet prêt vite. Commandez dès maintenant !' WHERE NOT EXISTS (SELECT 1 FROM public.publicites);
 
 INSERT INTO public.categories(nom) VALUES ('Cahiers et papeterie'), ('Stylos et écriture'), ('Cachets et tampons'), ('Livres scolaires'), ('Fournitures de bureau') ON CONFLICT (nom) DO NOTHING;
 

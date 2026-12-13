@@ -13,6 +13,8 @@ export default function Gestion({ profil, cats, tick, toast, rafraichir, voirRec
   const [users, setUsers] = useState([])
   const [frais, setFrais] = useState('')
   const [nc, setNc] = useState('')
+  const [pubs, setPubs] = useState([])
+  const [pf, setPf] = useState({ titre: '', texte: '', image_url: '', lien: '' })
   const [f, setF] = useState(VIDE)
   const load = async () => {
     const c = await sb.from('commandes').select('*, lignes_commande(*)').order('created_at', { ascending: false })
@@ -21,6 +23,8 @@ export default function Gestion({ profil, cats, tick, toast, rafraichir, voirRec
     setProds(p.data || [])
     const r = await sb.from('parametres').select('*').eq('cle', 'frais_livraison').maybeSingle()
     setFrais(r.data?.valeur ?? '0')
+    const pb = await sb.from('publicites').select('*').order('created_at', { ascending: false })
+    setPubs(pb.data || [])
     if (profil.role === 'admin') { const u = await sb.from('profiles').select('*').order('created_at'); setUsers(u.data || []) }
   }
   useEffect(() => { load() }, [tick])
@@ -42,12 +46,19 @@ export default function Gestion({ profil, cats, tick, toast, rafraichir, voirRec
     const { error } = await sb.from('parametres').update({ valeur: String(+frais) }).eq('cle', 'frais_livraison')
     toast(error ? error.message : 'Frais de livraison enregistrés ✅')
   }
+  const ajouterPub = async e => {
+    e.preventDefault()
+    const { error } = await sb.from('publicites').insert({ titre: pf.titre, texte: pf.texte, image_url: pf.image_url || null, lien: pf.lien || null })
+    if (error) return toast(error.message)
+    setPf({ titre: '', texte: '', image_url: '', lien: '' }); toast('Publicité publiée ✅'); load(); rafraichir()
+  }
+  const supprimerPub = async id => { const { error } = await sb.from('publicites').delete().eq('id', id); error ? toast(error.message) : (load(), rafraichir()) }
   const valides = cmds.filter(c => c.statut !== 'annulée')
   const jours = [...Array(14)].map((_, i) => { const d = new Date(); d.setDate(d.getDate() - 13 + i); return d.toISOString().slice(0, 10) })
   const data = jours.map(j => ({ j: j.slice(5), v: valides.filter(c => c.created_at.slice(0, 10) === j).reduce((a, c) => a + c.total, 0) }))
   const bas = prods.filter(p => p.actif && p.stock <= p.seuil_alerte)
   const catNom = p => cats.find(c => c.id === p.categorie_id)?.nom || 'Sans type'
-  const onglets = [['tableau', '📈 Tableau'], ['commandes', '🧾 Commandes'], ['produits', '📦 Stock'], ...(profil.role === 'admin' ? [['equipe', '👥 Équipe'], ['reglages', '⚙️ Réglages']] : [])]
+  const onglets = [['tableau', '📈 Tableau'], ['commandes', '🧾 Commandes'], ['produits', '📦 Stock'], ['pubs', '📢 Publicités'], ...(profil.role === 'admin' ? [['equipe', '👥 Équipe'], ['reglages', '⚙️ Réglages']] : [])]
   return (
     <div className="pan">
       <div className="chips" style={{ padding: 0 }}>
@@ -104,6 +115,19 @@ export default function Gestion({ profil, cats, tick, toast, rafraichir, voirRec
       {onglet === 'equipe' && users.map(u => (
         <div className="box row" key={u.id}><span>{u.nom || u.id.slice(0, 8)}</span>
           <select style={{ width: 'auto' }} value={u.role} onChange={e => maj('profiles', u.id, { role: e.target.value })}>{ROLES.map(r => <option key={r}>{r}</option>)}</select></div>))}
+      {onglet === 'pubs' && (<>
+        <form className="box" onSubmit={ajouterPub}>
+          <b>Nouvelle publicité</b>
+          <input placeholder="Titre" value={pf.titre} onChange={e => setPf({ ...pf, titre: e.target.value })} required />
+          <input placeholder="Texte court" value={pf.texte} onChange={e => setPf({ ...pf, texte: e.target.value })} />
+          <input placeholder="Lien de l'image (facultatif)" value={pf.image_url} onChange={e => setPf({ ...pf, image_url: e.target.value })} />
+          <input placeholder="Lien à ouvrir au toucher (facultatif)" value={pf.lien} onChange={e => setPf({ ...pf, lien: e.target.value })} />
+          <button className="btn y">Publier</button>
+        </form>
+        {pubs.map(p => (
+          <div className="box" key={p.id}><b>{p.titre}</b><span className="small">{p.texte} · {p.actif ? 'visible' : 'masquée'}</span>
+            <div className="row"><button className="btn o sm" onClick={() => maj('publicites', p.id, { actif: !p.actif })}>{p.actif ? 'Masquer' : 'Afficher'}</button><button className="btn o sm" onClick={() => supprimerPub(p.id)}>Supprimer</button></div></div>))}
+      </>)}
       {onglet === 'reglages' && (
         <form className="box" onSubmit={sauverFrais}>
           <b>Frais de livraison (FCFA)</b>

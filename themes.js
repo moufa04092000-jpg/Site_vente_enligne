@@ -1,4 +1,9 @@
 export const THEMES = [
+  { id: 'foret', nom: 'Forêt vivante', scene: 'foret', i: '#0b7a55', o: '#f5b942', y: '#2a1d00', bg: '#d9f2e4', g: 'linear-gradient(180deg,#e8f8ee 0%,#b9e6cb 55%,#7fc9a0 100%)', t: '#0e2a1f', c: '#ffffff', l: '#bfe3cf' },
+  { id: 'savane', nom: 'Savane', scene: 'savane', i: '#b45309', o: '#15803d', bg: '#fde9b8', g: 'linear-gradient(180deg,#ffd98a 0%,#ffb35c 45%,#f5e0a3 100%)', t: '#3a1f06', c: '#fffaf0', l: '#f0d29a' },
+  { id: 'desert', nom: 'Désert du Niger', scene: 'desert', i: '#9a4d1c', o: '#0e7490', bg: '#f2c98a', g: 'linear-gradient(180deg,#fbe6c2,#f2c98a 60%,#e8b574)', t: '#3b2210', c: '#fffaf2', l: '#ecd3a8' },
+  { id: 'etoiles', nom: 'Nuit étoilée', scene: 'etoiles', i: '#a78bfa', x: '#10091f', o: '#fbbf24', y: '#2a1d00', bg: '#1b1f4a', g: 'linear-gradient(180deg,#0b1026,#1b1f4a 60%,#2d2a6e)', t: '#eef0ff', c: '#171a3a', l: '#2f3470' },
+  { id: 'ocean', nom: 'Océan', scene: 'ocean', i: '#0369a1', o: '#f97316', bg: '#bfe6fa', g: 'linear-gradient(180deg,#d9f1ff,#8fd3f4 70%,#4fb3e8)', t: '#08273a', c: '#ffffff', l: '#b5dcf0' },
   { id: 'indigo', nom: 'Indigo', i: '#1b2f5e', o: '#c1272d', bg: '#f8f7f3', t: '#171a2b', c: '#ffffff', l: '#dedde8' },
   { id: 'vert', nom: 'Vert', i: '#0f6b4a', o: '#e8a317', y: '#2a1d00', bg: '#f3f8f4', t: '#12251c', c: '#ffffff', l: '#d3e5da' },
   { id: 'rouge', nom: 'Rouge', i: '#a61e2a', o: '#1b2f5e', bg: '#faf5f4', t: '#2a1517', c: '#ffffff', l: '#ecd9d8' },
@@ -14,6 +19,7 @@ export function appliquer(id) {
   const th = THEMES.find(x => x.id === id) || THEMES[0]
   const r = document.documentElement.style
   ;['i', 'o', 'bg', 't', 'c', 'l'].forEach(k => r.setProperty('--' + k, th[k]))
+  r.setProperty('--g', th.g || th.bg)
   r.setProperty('--x', th.x || '#ffffff'); r.setProperty('--y', th.y || '#ffffff')
   document.querySelector('meta[name=theme-color]')?.setAttribute('content', th.i)
   localStorage.setItem('theme', th.id)

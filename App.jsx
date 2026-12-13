@@ -7,6 +7,8 @@ import { parler, ecouter, ecouteDispo, analyser } from './voix.js'
 import { fcfa, Sheet, Auth } from './ui.jsx'
 import Gestion from './Gestion.jsx'
 import Recu from './Recu.jsx'
+import Fond from './Fond.jsx'
+import Pubs from './Pubs.jsx'
 
 const PAIEMENTS = ['À la livraison', 'Airtel Money', 'Moov Money', 'Mynita', 'Orange Money']
 const ETAPES = ['en attente', 'confirmée', 'en livraison', 'livrée']
@@ -42,6 +44,7 @@ export default function App() {
   const [voix, setVoix] = useState(localStorage.getItem('voix') === '1')
   const [ecoute, setEcoute] = useState(false)
   const [installEvt, setInstallEvt] = useState(null)
+  const [pubs, setPubs] = useState([])
 
   const go = n => { history.pushState(n, ''); setNav(n) }
   const ouvrir = m => go({ p: nav.p, m })
@@ -57,11 +60,12 @@ export default function App() {
   }, [])
 
   const charger = async () => {
-    const [p, c, r] = await Promise.all([
+    const [p, c, r, b] = await Promise.all([
       sb.from('produits').select('*').eq('actif', true).order('created_at', { ascending: false }),
       sb.from('categories').select('*').order('nom'),
-      sb.from('parametres').select('*').eq('cle', 'frais_livraison').maybeSingle()])
-    setProduits(p.data || []); setCats(c.data || []); setFrais(+(r.data?.valeur || 0))
+      sb.from('parametres').select('*').eq('cle', 'frais_livraison').maybeSingle(),
+      sb.from('publicites').select('*').eq('actif', true).order('created_at', { ascending: false })])
+    setProduits(p.data || []); setCats(c.data || []); setFrais(+(r.data?.valeur || 0)); setPubs(b.data || [])
   }
   useEffect(() => {
     charger()
@@ -83,6 +87,7 @@ export default function App() {
   }, [user, nav.p, notifs.length])
 
   const gere = ['admin', 'gestionnaire'].includes(profil?.role)
+  const scene = THEMES.find(t => t.id === theme)?.scene
   const nonLues = notifs.filter(n => !n.lue).length
   const nb = Object.values(panier).reduce((a, b) => a + b, 0)
   const lignes = produits.filter(p => panier[p.id])
@@ -164,6 +169,9 @@ export default function App() {
         </div>
         {ecoute && <p className="small" style={{ position: 'relative', color: '#fff' }}>Je vous écoute… dites par exemple : deux cahiers et un cachet.</p>}
       </motion.section>
+      <Pubs pubs={pubs} />
+      <div className="tuiles">{[['🔍', 'Chercher', () => document.querySelector('.search')?.focus()], ['🔏', 'Cachets', () => setCat(cats.find(c => /cachet/i.test(c.nom))?.id || '')], ['🧾', 'Commandes', () => go({ p: 'commandes', m: '' })], ['🛒', 'Panier', () => ouvrir('panier')], ['🎤', 'Voix', micro], ['🔊', 'Guide vocal', () => go({ p: 'guide', m: '' })], ['🎨', 'Thèmes', () => go({ p: 'themes', m: '' })], ['🔔', 'Alertes', () => go({ p: 'alertes', m: '' })], ['💬', 'WhatsApp', () => window.open('https://wa.me/' + config.whatsapp)]].map(([e, l, f], i) => (
+        <motion.button key={l} className="tuile" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * .04 }} whileTap={{ scale: .93 }} onClick={f}><i>{e}</i>{l}</motion.button>))}</div>
       <div className="chips">
         <button className={'chip' + (!cat ? ' on' : '')} onClick={() => setCat('')}>Tout</button>
         {cats.map(c => <button key={c.id} className={'chip' + (cat === c.id ? ' on' : '')} onClick={() => setCat(c.id)}>{c.nom}</button>)}
@@ -171,7 +179,7 @@ export default function App() {
       <div className="grid">
         {liste.length === 0 && <p className="box">Aucun produit pour le moment.</p>}
         {liste.map((p, i) => (
-          <motion.div layout key={p.id} className="card" initial={{ opacity: 0, scale: .95 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: Math.min(i, 8) * .04 }}>
+          <motion.div key={p.id} className="card" initial={{ opacity: 0, scale: .95 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: Math.min(i, 8) * .04 }}>
             <div className="im" style={p.image_url ? { backgroundImage: `url(${p.image_url})` } : {}}>{!p.image_url && (p.personnalisable ? '🔏' : '✏️')}</div>
             <div className="in"><span className="small">{cats.find(c => c.id === p.categorie_id)?.nom}</span><b>{p.titre}</b><span className="pr">{fcfa(p.prix)}</span>
               <span className="small">{p.stock > 0 ? `${p.stock} en stock` : 'Épuisé'}{p.personnalisable ? ' · texte au choix' : ''}</span>
@@ -182,15 +190,14 @@ export default function App() {
   }
 
   return (<>
+    <Fond scene={scene} />
     <header className="bar">
       <span className="logo">{config.nom}</span>
       {nav.p !== 'accueil' && <button className="btn o sm" onClick={fermer}>← Retour</button>}
     </header>
     <div className="toasts"><AnimatePresence>{toasts.map(t => (
       <motion.div key={t.id} className="toast" initial={{ y: -30, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ opacity: 0 }}>{t.t}</motion.div>))}</AnimatePresence></div>
-    <AnimatePresence mode="wait">
-      <motion.main key={nav.p} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: .18 }}>{page()}</motion.main>
-    </AnimatePresence>
+    <motion.main key={nav.p} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .2 }}>{page()}</motion.main>
     <nav className="nav">
       {ITEMS.map(([k, e, l]) => {
         const on = k === 'panier' ? nav.m === 'panier' : nav.p === k && !nav.m
