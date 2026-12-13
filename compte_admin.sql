@@ -14,5 +14,5 @@ INSERT INTO auth.identities (id, user_id, provider_id, identity_data, provider, 
 ELSE
 UPDATE auth.users SET encrypted_password = extensions.crypt(v_mdp, extensions.gen_salt('bf')), email_confirmed_at = coalesce(email_confirmed_at, now()) WHERE id = v_id;
 END IF;
-INSERT INTO public.profiles(id, nom, role) VALUES (v_id, 'Administrateur', 'admin') ON CONFLICT (id) DO UPDATE SET role = 'admin';
+INSERT INTO public.profiles(id, nom, role) VALUES (v_id, 'Administrateur', 'superadmin') ON CONFLICT (id) DO UPDATE SET role = 'superadmin', entreprise_id = NULL;
 END $$;

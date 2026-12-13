@@ -4,7 +4,7 @@ import { sb } from './supabase'
 import config from './config.js'
 import { appliquer } from './themes.js'
 import { parler, ecouter, ecouteDispo, analyser } from './voix.js'
-import { fcfa, Sheet, AideInstall } from './ui.jsx'
+import { fcfa, Sheet, AideInstall, versCfg } from './ui.jsx'
 import Fond from './Fond.jsx'
 import Pubs from './Pubs.jsx'
 import Recu from './Recu.jsx'
@@ -14,7 +14,7 @@ const PAIEMENTS = ['À la livraison', 'Airtel Money', 'Moov Money', 'Mynita', 'O
 const ETAPES = ['en attente', 'confirmée', 'en livraison', 'livrée']
 const ITEMS = [['accueil', '🏠', 'Accueil'], ['panier', '🛒', 'Panier'], ['suivi', '🚚', 'Ma commande']]
 const GUIDE = [
-  'Pour chercher un produit, écrivez son nom dans la barre de recherche, ou touchez le micro et dites par exemple : deux cahiers et un cachet.',
+  'Pour chercher un produit, écrivez son nom dans la barre de recherche, ou touchez le micro et dites par exemple : deux produits et un autre.',
   'Touchez Ajouter, puis ouvrez le panier en bas de l’écran.',
   'Pas besoin de compte : écrivez seulement votre nom et votre numéro de téléphone, puis choisissez la livraison ou le retrait, et votre paiement.',
   'Après la commande, votre reçu s’affiche avec une référence. Enregistrez-le en image ou envoyez-le à la boutique sur WhatsApp.',
@@ -22,9 +22,9 @@ const GUIDE = [
 ]
 const NAV0 = { p: 'accueil', m: '' }
 const lire = c => { try { return JSON.parse(localStorage.getItem(c) || 'null') } catch { return null } }
-const memoriser = (reference, tel) => {
+const memoriser = (reference, tel, e) => {
   const l = (lire('cmds') || []).filter(x => x.reference !== reference)
-  localStorage.setItem('cmds', JSON.stringify([{ reference, tel }, ...l].slice(0, 10)))
+  localStorage.setItem('cmds', JSON.stringify([{ reference, tel, e }, ...l].slice(0, 20)))
 }
 
 const km = (a, b) => {
@@ -34,7 +34,7 @@ const km = (a, b) => {
 }
 const dist = d => d < 1 ? Math.round(d * 1000) + ' m' : d.toFixed(1) + ' km'
 
-function MessageVocal({ toast, client, fini }) {
+function MessageVocal({ toast, client, fini, ent }) {
   const [rec, setRec] = useState(null)
   const [blob, setBlob] = useState(null)
   const [sec, setSec] = useState(0)
@@ -60,10 +60,10 @@ function MessageVocal({ toast, client, fini }) {
     setEnvoi(true)
     const type = (blob.type || 'audio/webm').split(';')[0]
     const ext = type.includes('mp4') ? 'm4a' : type.includes('ogg') ? 'ogg' : type.includes('mpeg') ? 'mp3' : 'webm'
-    const chemin = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`
+    const chemin = `${ent.id}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`
     const up = await sb.storage.from('vocaux').upload(chemin, blob, { contentType: type })
     if (up.error) { setEnvoi(false); return toast(up.error.message) }
-    const ins = await sb.from('messages_vocaux').insert({ nom: f.get('nom'), telephone: f.get('tel'), audio_path: chemin, duree: sec })
+    const ins = await sb.from('messages_vocaux').insert({ entreprise_id: ent.id, nom: f.get('nom'), telephone: f.get('tel'), audio_path: chemin, duree: sec })
     setEnvoi(false)
     if (ins.error) return toast(ins.error.message)
     localStorage.setItem('client', JSON.stringify({ nom: f.get('nom'), tel: f.get('tel') }))
@@ -92,7 +92,8 @@ export default function App() {
   const [textes, setTextes] = useState({})
   const [mode, setMode] = useState('livraison')
   const [pay, setPay] = useState(PAIEMENTS[0])
-  const [frais, setFrais] = useState(0)
+  const [ent, setEnt] = useState(null)
+  const [liste, setListe] = useState(null)
   const [nav, setNav] = useState(NAV0)
   const [toasts, setToasts] = useState([])
   const [recu, setRecu] = useState(null)
@@ -120,21 +121,35 @@ export default function App() {
     window.addEventListener('popstate', pop); window.addEventListener('installpret', inst)
     return () => { window.removeEventListener('popstate', pop); window.removeEventListener('installpret', inst) }
   }, [])
-  const charger = async () => {
-    const [p, c, r, b, bq] = await Promise.all([
-      sb.from('produits').select('*').eq('actif', true).order('created_at', { ascending: false }),
-      sb.from('categories').select('*').order('nom'),
-      sb.from('parametres').select('*'),
-      sb.from('publicites').select('*').eq('actif', true).order('created_at', { ascending: false }),
-      sb.from('boutiques').select('*').eq('actif', true)])
+  const charger = async (e = ent) => {
+    if (!e) return
+    const [p, c, b, bq, en] = await Promise.all([
+      sb.from('produits').select('*').eq('entreprise_id', e.id).eq('actif', true).order('created_at', { ascending: false }),
+      sb.from('categories').select('*').eq('entreprise_id', e.id).order('nom'),
+      sb.from('publicites').select('*').eq('entreprise_id', e.id).eq('actif', true).order('created_at', { ascending: false }),
+      sb.from('boutiques').select('*').eq('entreprise_id', e.id).eq('actif', true),
+      sb.from('entreprises').select('*').eq('id', e.id).maybeSingle()])
     setProduits(p.data || []); setCats(c.data || []); setPubs(b.data || []); setBoutiques(bq.data || [])
-    const m = Object.fromEntries((r.data || []).map(x => [x.cle, x.valeur]))
-    setFrais(+(m.frais_livraison || 0)); setCfg({ ...config, ...m }); document.title = m.nom || config.nom
-    setTheme(appliquer(m.theme || config.theme, false))
+    if (en.data) { setEnt(en.data); setCfg(versCfg(en.data, config)); setTheme(appliquer(en.data.theme || config.theme, false)); document.title = en.data.nom }
   }
-  useEffect(() => { charger() }, [])
+  const choisir = (e, maj = true) => {
+    localStorage.setItem('entreprise', e.slug)
+    if (maj) history.replaceState(NAV0, '', '/?e=' + e.slug)
+    setEnt(e); setCfg(versCfg(e, config)); setTheme(appliquer(e.theme || config.theme, false)); document.title = e.nom
+    charger(e)
+  }
+  useEffect(() => {
+    const p = new URLSearchParams(location.search)
+    const slug = p.get('choix') ? null : (p.get('e') || localStorage.getItem('entreprise'))
+    ;(async () => {
+      if (slug) { const { data } = await sb.from('entreprises').select('*').eq('slug', slug).eq('actif', true).maybeSingle(); if (data) return choisir(data, false) }
+      const { data } = await sb.from('entreprises').select('*').eq('actif', true).order('nom')
+      if ((data || []).length === 1) return choisir(data[0])
+      setListe(data || [])
+    })()
+  }, [])
   const rafraichirSuivi = async () => {
-    const l = (lire('cmds') || []).slice(0, 10)
+    const l = (lire('cmds') || []).filter(x => x.e === ent?.id).slice(0, 10)
     const r = await Promise.all(l.map(x => sb.rpc('voir_commande', { p_reference: x.reference, p_tel: x.tel })))
     setSuivi(r.map(x => x.data).filter(Boolean))
   }
@@ -143,12 +158,12 @@ export default function App() {
     rafraichirSuivi()
     const t = setInterval(rafraichirSuivi, 20000)
     return () => clearInterval(t)
-  }, [nav.p])
+  }, [nav.p, ent?.id])
 
   const nb = Object.values(panier).reduce((a, b) => a + b, 0)
   const lignes = produits.filter(p => panier[p.id])
   const sousTotal = lignes.reduce((a, p) => a + p.prix * panier[p.id], 0)
-  const fraisCmd = mode === 'livraison' ? frais : 0
+  const fraisCmd = mode === 'livraison' ? (cfg.frais_livraison || 0) : 0
   const liste = produits.filter(p => (!cat || p.categorie_id === cat) && p.titre.toLowerCase().includes(q.toLowerCase()))
   const scene = THEMES.find(t => t.id === theme)?.scene
   const ajout = (p, n = 1) => setPanier(c => { const v = Math.min((c[p.id] || 0) + n, p.stock); if (v === (c[p.id] || 0)) toast('Stock maximum atteint'); return { ...c, [p.id]: v } })
@@ -170,12 +185,12 @@ export default function App() {
     const f = new FormData(e.target)
     const nom = f.get('nom'), tel = f.get('tel')
     const { data, error } = await sb.rpc('commander_client', {
-      p_nom: nom, p_tel: tel, p_adresse: mode === 'livraison' ? f.get('adr') : '',
+      p_entreprise: ent.id, p_nom: nom, p_tel: tel, p_adresse: mode === 'livraison' ? f.get('adr') : '',
       p_lignes: Object.entries(panier).map(([produit_id, quantite]) => ({ produit_id, quantite, texte: textes[produit_id] || null })),
       p_paiement: pay, p_mode: mode })
     if (error) return toast(error.message)
     const r = await sb.rpc('voir_commande', { p_reference: data, p_tel: tel })
-    localStorage.setItem('client', JSON.stringify({ nom, tel })); memoriser(data, tel)
+    localStorage.setItem('client', JSON.stringify({ nom, tel })); memoriser(data, tel, ent.id)
     setRecu(r.data); setPanier({}); setTextes({}); charger()
     const n = { p: nav.p, m: 'recu' }
     history.replaceState(n, ''); setNav(n)
@@ -186,7 +201,8 @@ export default function App() {
     const f = new FormData(e.target)
     const { data } = await sb.rpc('voir_commande', { p_reference: f.get('ref'), p_tel: f.get('tel') })
     if (!data) return toast('Aucune commande trouvée. Vérifiez la référence et le numéro.')
-    memoriser(data.reference, f.get('tel')); setSuivi(s => [data, ...s.filter(x => x.id !== data.id)])
+    if (data.entreprise_id !== ent.id) return toast('Cette commande appartient à une autre boutique.')
+    memoriser(data.reference, f.get('tel'), ent.id); setSuivi(s => [data, ...s.filter(x => x.id !== data.id)])
   }
   const voirRecu = c => { setRecu(c); ouvrir('recu') }
   const installer = () => { if (installEvt) { installEvt.prompt(); setInstallEvt(null); window.installEvt = null } }
@@ -195,7 +211,7 @@ export default function App() {
     navigator.geolocation.getCurrentPosition(p => setPos({ lat: p.coords.latitude, lng: p.coords.longitude }), () => toast('Autorisez la localisation pour voir les distances.'), { enableHighAccuracy: true, timeout: 12000 })
   }
   useEffect(() => { if (nav.p === 'boutiques' && !pos) localiser() }, [nav.p])
-  const partageApp = `https://wa.me/?text=${encodeURIComponent(cfg.nom + ' : commandez ici ' + location.origin)}`
+  const partageApp = `https://wa.me/?text=${encodeURIComponent(cfg.nom + ' : commandez ici ' + location.origin + '/?e=' + (ent?.slug || ''))}`
 
   const page = () => {
     if (nav.p === 'suivi') return <div className="pan"><h2>Suivre ma commande</h2>
@@ -212,7 +228,7 @@ export default function App() {
           <button className="btn o sm" onClick={() => voirRecu(c)}>Voir le reçu</button>
         </div>))}
     </div>
-    if (nav.p === 'vocal') return <MessageVocal toast={toast} client={client} fini={fermer} />
+    if (nav.p === 'vocal') return <MessageVocal toast={toast} client={client} fini={fermer} ent={ent} />
     if (nav.p === 'boutiques') {
       const l = boutiques.map(b => ({ ...b, d: pos ? km(pos, { lat: b.latitude, lng: b.longitude }) : null })).sort((a, b) => (a.d ?? 1e9) - (b.d ?? 1e9))
       return <div className="pan"><h2>Boutiques proches</h2>
@@ -243,7 +259,7 @@ export default function App() {
         {ecoute && <p className="small" style={{ position: 'relative', color: '#fff' }}>Je vous écoute… dites par exemple : deux cahiers et un cachet.</p>}
       </motion.section>
       <Pubs pubs={pubs} />
-      <div className="tuiles">{[['🔍', 'Chercher', () => document.querySelector('.search')?.focus()], ['🔏', 'Cachets', () => setCat(cats.find(c => /cachet/i.test(c.nom))?.id || '')], ['🎤', 'Commande vocale', micro], ['🚚', 'Suivre ma commande', () => go({ p: 'suivi', m: '' })], ['🛒', 'Mon panier', () => ouvrir('panier')], ['📚', 'Tout voir', () => { setCat(''); setQ('') }], ['🔊', 'Guide vocal', () => go({ p: 'guide', m: '' })], ['💬', 'WhatsApp', () => window.open('https://wa.me/' + cfg.whatsapp)], ['📤', 'Partager', () => window.open(partageApp)], ['🎙️', 'Message vocal', () => go({ p: 'vocal', m: '' })], ['📍', 'Boutiques proches', () => go({ p: 'boutiques', m: '' })], ...(estInstallee ? [] : [['📲', 'Installer', () => ouvrir('installer')]])].map(([e, l, f], i) => (
+      <div className="tuiles">{[['🔍', 'Chercher', () => document.querySelector('.search')?.focus()], ['🎤', 'Commande vocale', micro], ['🚚', 'Suivre ma commande', () => go({ p: 'suivi', m: '' })], ['🛒', 'Mon panier', () => ouvrir('panier')], ['📚', 'Tout voir', () => { setCat(''); setQ('') }], ['🔊', 'Guide vocal', () => go({ p: 'guide', m: '' })], ['💬', 'WhatsApp', () => window.open('https://wa.me/' + cfg.whatsapp)], ['📤', 'Partager', () => window.open(partageApp)], ['🎙️', 'Message vocal', () => go({ p: 'vocal', m: '' })], ['📍', 'Boutiques proches', () => go({ p: 'boutiques', m: '' })], ...(cats.some(c => /cachet/i.test(c.nom)) ? [['🔏', 'Cachets', () => setCat(cats.find(c => /cachet/i.test(c.nom))?.id || '')]] : []), ['🏪', 'Changer de boutique', () => { localStorage.removeItem('entreprise'); location.href = '/?choix=1' }], ...(estInstallee ? [] : [['📲', 'Installer', () => ouvrir('installer')]])].map(([e, l, f], i) => (
         <motion.button key={l} className="tuile" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * .04 }} whileTap={{ scale: .93 }} onClick={f}><i>{e}</i>{l}</motion.button>))}</div>
       <div className="chips">
         <button className={'chip' + (!cat ? ' on' : '')} onClick={() => setCat('')}>Tout</button>
@@ -262,6 +278,18 @@ export default function App() {
       <div className="partage"><div><b>Partage l’application</b><span className="small">Envoie ce lien à un ami ou à un collègue.</span></div><a className="btn wa" href={partageApp} target="_blank" rel="noreferrer">WhatsApp</a></div>
     </>)
   }
+
+  if (!ent) return (<>
+    <Fond scene="foret" />
+    <header className="bar"><span className="logo">{config.nom}</span></header>
+    <main className="pan"><h2>Choisissez votre boutique</h2>
+      {liste === null ? <div className="box">Chargement…</div> : liste.length === 0 ? <div className="box">Aucune boutique disponible pour le moment.</div> : liste.map(e => (
+        <motion.button key={e.id} className="box choix" whileTap={{ scale: .97 }} onClick={() => choisir(e)}>
+          {e.logo ? <img className="lg" style={{ width: 44, height: 44 }} src={e.logo} alt="" /> : <span style={{ fontSize: '1.6rem' }}>🏪</span>}
+          <span><b>{e.nom}</b><br /><span className="small">{[e.ville, e.type].filter(Boolean).join(' · ')}</span></span>
+        </motion.button>))}
+    </main>
+  </>)
 
   return (<>
     <Fond scene={scene} />
