@@ -84,3 +84,18 @@ export function Photo({ valeur, change, toast, label = 'Choisir une photo' }) {
     </div>
   )
 }
+
+export function AideInstall({ evt, installer }) {
+  return (<>
+    <h2>Installer l’application</h2>
+    {evt && <button className="btn y" onClick={installer}>📲 Installer maintenant</button>}
+    <div className="box">
+      <b>Sur Android (Chrome)</b>
+      <span>1. Ouvrez le site dans Chrome. Si vous êtes dans WhatsApp ou Facebook, touchez ⋮ puis « Ouvrir dans Chrome ».</span>
+      <span>2. Touchez le menu ⋮ en haut à droite.</span>
+      <span>3. Touchez « Installer l’application » (ou « Ajouter à l’écran d’accueil »).</span>
+    </div>
+    <div className="box"><b>Sur iPhone (Safari)</b><span>Touchez Partager, puis « Sur l’écran d’accueil ».</span></div>
+    <span className="small">Si l’option n’apparaît pas, actualisez la page et attendez quelques secondes.</span>
+  </>)
+}

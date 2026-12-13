@@ -15,6 +15,10 @@ export default function Gestion({ cfg, profil, cats, tick, toast, rafraichir, vo
   const [frais, setFrais] = useState('')
   const [nc, setNc] = useState('')
   const [rg, setRg] = useState({})
+  const [vocaux, setVocaux] = useState([])
+  const [urls, setUrls] = useState({})
+  const [boutiques, setBoutiques] = useState([])
+  const [bf, setBf] = useState({ nom: '', adresse: '', telephone: '', latitude: '', longitude: '' })
   const [pubs, setPubs] = useState([])
   const [pf, setPf] = useState({ titre: '', texte: '', image_url: '', lien: '' })
   const [f, setF] = useState(VIDE)
@@ -25,6 +29,14 @@ export default function Gestion({ cfg, profil, cats, tick, toast, rafraichir, vo
     setProds(p.data || [])
     const r = await sb.from('parametres').select('*')
     setFrais((r.data || []).find(x => x.cle === 'frais_livraison')?.valeur ?? '0')
+    const mv = await sb.from('messages_vocaux').select('*').order('created_at', { ascending: false }).limit(50)
+    setVocaux(mv.data || [])
+    if ((mv.data || []).length) {
+      const s = await sb.storage.from('vocaux').createSignedUrls(mv.data.map(m => m.audio_path), 3600)
+      setUrls(Object.fromEntries((s.data || []).map(x => [x.path, x.signedUrl])))
+    }
+    const bq = await sb.from('boutiques').select('*').order('created_at')
+    setBoutiques(bq.data || [])
     const pb = await sb.from('publicites').select('*').order('created_at', { ascending: false })
     setPubs(pb.data || [])
     if (profil.role === 'admin') { const u = await sb.from('profiles').select('*').order('created_at'); setUsers(u.data || []) }
@@ -57,12 +69,27 @@ export default function Gestion({ cfg, profil, cats, tick, toast, rafraichir, vo
     setPf({ titre: '', texte: '', image_url: '', lien: '' }); toast('Publicité publiée ✅'); load(); rafraichir()
   }
   const supprimerPub = async id => { const { error } = await sb.from('publicites').delete().eq('id', id); error ? toast(error.message) : (load(), rafraichir()) }
+  const supprimerVocal = async m => {
+    await sb.storage.from('vocaux').remove([m.audio_path])
+    const { error } = await sb.from('messages_vocaux').delete().eq('id', m.id)
+    error ? toast(error.message) : load()
+  }
+  const position = () => {
+    if (!navigator.geolocation) return toast('La localisation n’est pas disponible.')
+    navigator.geolocation.getCurrentPosition(p => setBf(b => ({ ...b, latitude: String(p.coords.latitude), longitude: String(p.coords.longitude) })), () => toast('Autorisez la localisation.'), { enableHighAccuracy: true, timeout: 12000 })
+  }
+  const ajouterBoutique = async e => {
+    e.preventDefault()
+    const { error } = await sb.from('boutiques').insert({ nom: bf.nom, adresse: bf.adresse || null, telephone: bf.telephone || null, latitude: +bf.latitude, longitude: +bf.longitude })
+    if (error) return toast(error.message)
+    setBf({ nom: '', adresse: '', telephone: '', latitude: '', longitude: '' }); toast('Boutique ajoutée ✅'); load()
+  }
   const valides = cmds.filter(c => c.statut !== 'annulée')
   const jours = [...Array(14)].map((_, i) => { const d = new Date(); d.setDate(d.getDate() - 13 + i); return d.toISOString().slice(0, 10) })
   const data = jours.map(j => ({ j: j.slice(5), v: valides.filter(c => c.created_at.slice(0, 10) === j).reduce((a, c) => a + c.total, 0) }))
   const bas = prods.filter(p => p.actif && p.stock <= p.seuil_alerte)
   const catNom = p => cats.find(c => c.id === p.categorie_id)?.nom || 'Sans type'
-  const onglets = [['tableau', '📈 Tableau'], ['commandes', '🧾 Commandes'], ['produits', '📦 Stock'], ['pubs', '📢 Publicités'], ...(profil.role === 'admin' ? [['equipe', '👥 Équipe'], ['reglages', '⚙️ Réglages']] : [])]
+  const onglets = [['tableau', '📈 Tableau'], ['commandes', '🧾 Commandes'], ['produits', '📦 Stock'], ['pubs', '📢 Publicités'], ['vocaux', '🎙️ Vocaux'], ['boutiques', '📍 Boutiques'], ...(profil.role === 'admin' ? [['equipe', '👥 Équipe'], ['reglages', '⚙️ Réglages']] : [])]
   return (
     <div className="pan">
       <div className="chips" style={{ padding: 0 }}>
@@ -120,6 +147,27 @@ export default function Gestion({ cfg, profil, cats, tick, toast, rafraichir, vo
       {onglet === 'equipe' && users.map(u => (
         <div className="box row" key={u.id}><span>{u.nom || u.id.slice(0, 8)}</span>
           <select style={{ width: 'auto' }} value={u.role} onChange={e => maj('profiles', u.id, { role: e.target.value })}>{ROLES.map(r => <option key={r}>{r}</option>)}</select></div>))}
+      {onglet === 'vocaux' && (vocaux.length === 0 ? <div className="box">Aucun message vocal pour le moment.</div> : vocaux.map(m => (
+        <div className={'box' + (m.lu ? '' : ' nl')} key={m.id}>
+          <div className="row"><b>{m.nom}</b><span className="small">{new Date(m.created_at).toLocaleString('fr-FR')} · {m.duree} s</span></div>
+          {urls[m.audio_path] ? <audio controls src={urls[m.audio_path]} /> : <span className="small">Chargement de l’audio…</span>}
+          <a className="btn o sm" href={`tel:${m.telephone}`}>📞 Rappeler {m.telephone}</a>
+          <div className="row"><button className="btn o sm" onClick={() => maj('messages_vocaux', m.id, { lu: !m.lu })}>{m.lu ? 'Marquer non traité' : 'Marquer traité'}</button><button className="btn o sm" onClick={() => supprimerVocal(m)}>Supprimer</button></div>
+        </div>)))}
+      {onglet === 'boutiques' && (<>
+        <form className="box" onSubmit={ajouterBoutique}>
+          <b>Ajouter une boutique</b>
+          <input placeholder="Nom de la boutique" value={bf.nom} onChange={e => setBf({ ...bf, nom: e.target.value })} required />
+          <input placeholder="Adresse (quartier, rue)" value={bf.adresse} onChange={e => setBf({ ...bf, adresse: e.target.value })} />
+          <input placeholder="Téléphone" value={bf.telephone} onChange={e => setBf({ ...bf, telephone: e.target.value })} />
+          <button type="button" className="btn o" onClick={position}>📍 Utiliser ma position actuelle</button>
+          <div className="row"><input placeholder="Latitude" value={bf.latitude} onChange={e => setBf({ ...bf, latitude: e.target.value })} required /><input placeholder="Longitude" value={bf.longitude} onChange={e => setBf({ ...bf, longitude: e.target.value })} required /></div>
+          <button className="btn y">Ajouter la boutique</button>
+        </form>
+        {boutiques.map(b => (
+          <div className="box" key={b.id}><b>{b.nom}</b><span className="small">{b.adresse} · {b.telephone} · {b.actif ? 'visible' : 'masquée'}</span>
+            <div className="row"><button className="btn o sm" onClick={() => maj('boutiques', b.id, { actif: !b.actif })}>{b.actif ? 'Masquer' : 'Afficher'}</button><button className="btn o sm" onClick={async () => { await sb.from('boutiques').delete().eq('id', b.id); load() }}>Supprimer</button></div></div>))}
+      </>)}
       {onglet === 'pubs' && (<>
         <form className="box" onSubmit={ajouterPub}>
           <b>Nouvelle publicité</b>

@@ -4,13 +4,23 @@ import { sb } from './supabase'
 import config from './config.js'
 import { THEMES, appliquer } from './themes.js'
 import { parler } from './voix.js'
-import { Sheet, Auth, fcfa } from './ui.jsx'
+import { Sheet, Auth, AideInstall } from './ui.jsx'
 import Fond from './Fond.jsx'
 import Gestion from './Gestion.jsx'
 import Recu from './Recu.jsx'
 
 const ITEMS = [['gestion', '📊', 'Gestion'], ['alertes', '🔔', 'Alertes'], ['plus', '☰', 'Plus']]
 const NAV0 = { p: 'gestion', m: '' }
+const alerter = msg => {
+  try { navigator.vibrate?.([200, 100, 200]) } catch {}
+  try {
+    const a = new (window.AudioContext || window.webkitAudioContext)()
+    const o = a.createOscillator(); const g = a.createGain()
+    o.connect(g); g.connect(a.destination); o.frequency.value = 880; g.gain.value = .15
+    o.start(); setTimeout(() => { o.stop(); a.close() }, 350)
+  } catch {}
+  if ('Notification' in window && Notification.permission === 'granted') navigator.serviceWorker?.ready.then(r => r.showNotification(config.nom, { body: msg, icon: '/icon-admin-192.png', tag: 'alerte' }))
+}
 
 export default function Admin() {
   const [user, setUser] = useState(null)
@@ -24,7 +34,7 @@ export default function Admin() {
   const [recu, setRecu] = useState(null)
   const [theme, setTheme] = useState(localStorage.getItem('theme') || config.theme)
   const [voix, setVoix] = useState(localStorage.getItem('voix') === '1')
-  const [installEvt, setInstallEvt] = useState(null)
+  const [installEvt, setInstallEvt] = useState(window.installEvt || null)
 
   const go = n => { history.pushState(n, ''); setNav(n) }
   const fermer = () => history.back()
@@ -33,9 +43,9 @@ export default function Admin() {
   useEffect(() => {
     history.replaceState(NAV0, '')
     const pop = e => setNav(e.state || NAV0)
-    const inst = e => { e.preventDefault(); setInstallEvt(e) }
-    window.addEventListener('popstate', pop); window.addEventListener('beforeinstallprompt', inst)
-    return () => { window.removeEventListener('popstate', pop); window.removeEventListener('beforeinstallprompt', inst) }
+    const inst = () => setInstallEvt(window.installEvt)
+    window.addEventListener('popstate', pop); window.addEventListener('installpret', inst)
+    return () => { window.removeEventListener('popstate', pop); window.removeEventListener('installpret', inst) }
   }, [])
   const charger = async () => {
     const [c, r] = await Promise.all([sb.from('categories').select('*').order('nom'), sb.from('parametres').select('*')])
@@ -55,7 +65,7 @@ export default function Admin() {
     sb.from('notifications').select('*').eq('destinataire_id', user.id).order('created_at', { ascending: false }).limit(30).then(({ data }) => setNotifs(data || []))
     const ch = sb.channel('n-' + user.id).on('postgres_changes',
       { event: 'INSERT', schema: 'public', table: 'notifications', filter: `destinataire_id=eq.${user.id}` },
-      p => { setNotifs(x => [p.new, ...x]); toast('🔔 ' + p.new.message); if (localStorage.getItem('voix') === '1') parler(p.new.message) }).subscribe()
+      p => { setNotifs(x => [p.new, ...x]); toast('🔔 ' + p.new.message); if (localStorage.getItem('voix') === '1') parler(p.new.message); alerter(p.new.message) }).subscribe()
     return () => { sb.removeChannel(ch) }
   }, [user])
 
@@ -66,9 +76,11 @@ export default function Admin() {
     await sb.from('notifications').update({ lue: true }).eq('destinataire_id', user.id).eq('lue', false)
     setNotifs(notifs.map(n => ({ ...n, lue: true })))
   }
-  const installer = async () => {
-    if (!installEvt) return toast('Android : menu ⋮ puis Installer l’application.')
-    installEvt.prompt(); setInstallEvt(null)
+  const installer = () => { if (installEvt) { installEvt.prompt(); setInstallEvt(null); window.installEvt = null } }
+  const activerNotifs = async () => {
+    if (!('Notification' in window)) return toast('Non disponible sur ce téléphone.')
+    const r = await Notification.requestPermission()
+    toast(r === 'granted' ? 'Notifications activées ✅' : 'Notifications refusées.')
   }
   const basculerVoix = () => { const v = !voix; setVoix(v); localStorage.setItem('voix', v ? '1' : '0'); if (v) parler('Voix activée') }
 
@@ -83,7 +95,8 @@ export default function Admin() {
       <div className="box"><b>{profil.nom || user.email}</b><span className="small">{profil.role}</span></div>
       <button className="btn o" onClick={() => go({ p: 'themes', m: '' })}>🎨 Thèmes de cette application</button>
       <button className="btn o" onClick={basculerVoix}>{voix ? '🔇 Désactiver' : '🔔 Activer'} la voix des alertes</button>
-      <button className="btn o" onClick={installer}>📲 Installer l’application</button>
+      <button className="btn o" onClick={activerNotifs}>🔔 Activer les notifications du téléphone</button>
+      <button className="btn o" onClick={() => go({ p: nav.p, m: 'installer' })}>📲 Installer l’application</button>
       <a className="btn o" href="/" target="_blank" rel="noreferrer">🛍️ Voir l’application client</a>
       <button className="btn o" onClick={() => sb.auth.signOut()}>Se déconnecter</button>
     </div>
@@ -109,6 +122,7 @@ export default function Admin() {
       })}
     </nav>
     <AnimatePresence>
+      {nav.m === 'installer' && <Sheet key="i" close={fermer}><AideInstall evt={installEvt} installer={installer} /></Sheet>}
       {nav.m === 'recu' && recu && <Sheet key="r" close={fermer}><Recu c={recu} cfg={cfg} /></Sheet>}
     </AnimatePresence>
   </>)

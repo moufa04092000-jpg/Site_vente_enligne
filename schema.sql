@@ -5,6 +5,8 @@ CREATE TABLE IF NOT EXISTS public.commandes (id uuid PRIMARY KEY DEFAULT gen_ran
 CREATE TABLE IF NOT EXISTS public.lignes_commande (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), commande_id uuid NOT NULL REFERENCES public.commandes(id) ON DELETE CASCADE, produit_id uuid REFERENCES public.produits(id) ON DELETE SET NULL, titre text NOT NULL, prix integer NOT NULL, quantite integer NOT NULL CHECK (quantite > 0));
 CREATE TABLE IF NOT EXISTS public.parametres (cle text PRIMARY KEY, valeur text NOT NULL);
 CREATE TABLE IF NOT EXISTS public.publicites (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), titre text NOT NULL, texte text, image_url text, lien text, actif boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS public.boutiques (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), nom text NOT NULL, adresse text, telephone text, latitude double precision NOT NULL, longitude double precision NOT NULL, actif boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS public.messages_vocaux (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), nom text NOT NULL, telephone text NOT NULL, audio_path text NOT NULL, duree integer NOT NULL DEFAULT 0, lu boolean NOT NULL DEFAULT false, created_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS public.notifications (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), destinataire_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE, message text NOT NULL, commande_id uuid REFERENCES public.commandes(id) ON DELETE CASCADE, lue boolean NOT NULL DEFAULT false, created_at timestamptz NOT NULL DEFAULT now());
 
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS telephone text;
@@ -98,6 +100,15 @@ SELECT jsonb_build_object('id', c.id, 'numero', c.numero, 'reference', c.referen
 RETURN r;
 END $$;
 
+CREATE OR REPLACE FUNCTION public.notifier_vocal() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+INSERT INTO public.notifications(destinataire_id, message) SELECT id, 'Nouveau message vocal de ' || new.nom || ' (' || new.telephone || ')' FROM public.profiles WHERE role IN ('admin','gestionnaire');
+RETURN new;
+END $$;
+
+DROP TRIGGER IF EXISTS messages_vocaux_notif ON public.messages_vocaux;
+CREATE TRIGGER messages_vocaux_notif AFTER INSERT ON public.messages_vocaux FOR EACH ROW EXECUTE FUNCTION public.notifier_vocal();
+
 CREATE OR REPLACE FUNCTION public.notifier_statut() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 BEGIN
 IF new.statut IS DISTINCT FROM old.statut AND new.client_id IS NOT NULL THEN
@@ -116,6 +127,8 @@ ALTER TABLE public.commandes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.lignes_commande ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.notifications ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.parametres ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.boutiques ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.messages_vocaux ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.publicites ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS profiles_lecture ON public.profiles;
@@ -156,6 +169,24 @@ DROP POLICY IF EXISTS boutique_modif ON storage.objects;
 CREATE POLICY boutique_modif ON storage.objects FOR UPDATE TO authenticated USING (bucket_id = 'boutique' AND public.est_gestion());
 DROP POLICY IF EXISTS boutique_suppr ON storage.objects;
 CREATE POLICY boutique_suppr ON storage.objects FOR DELETE TO authenticated USING (bucket_id = 'boutique' AND public.est_gestion());
+DROP POLICY IF EXISTS boutiques_lecture ON public.boutiques;
+CREATE POLICY boutiques_lecture ON public.boutiques FOR SELECT TO anon, authenticated USING (actif OR public.est_gestion());
+DROP POLICY IF EXISTS boutiques_gestion ON public.boutiques;
+CREATE POLICY boutiques_gestion ON public.boutiques FOR ALL TO authenticated USING (public.est_gestion()) WITH CHECK (public.est_gestion());
+DROP POLICY IF EXISTS vocaux_envoi ON public.messages_vocaux;
+CREATE POLICY vocaux_envoi ON public.messages_vocaux FOR INSERT TO anon, authenticated WITH CHECK (length(trim(nom)) > 0 AND length(regexp_replace(telephone, '\D', '', 'g')) >= 8 AND length(audio_path) > 0);
+DROP POLICY IF EXISTS vocaux_lecture ON public.messages_vocaux;
+CREATE POLICY vocaux_lecture ON public.messages_vocaux FOR SELECT TO authenticated USING (public.est_gestion());
+DROP POLICY IF EXISTS vocaux_modif ON public.messages_vocaux;
+CREATE POLICY vocaux_modif ON public.messages_vocaux FOR UPDATE TO authenticated USING (public.est_gestion()) WITH CHECK (public.est_gestion());
+DROP POLICY IF EXISTS vocaux_suppr ON public.messages_vocaux;
+CREATE POLICY vocaux_suppr ON public.messages_vocaux FOR DELETE TO authenticated USING (public.est_gestion());
+DROP POLICY IF EXISTS stockage_vocaux_envoi ON storage.objects;
+CREATE POLICY stockage_vocaux_envoi ON storage.objects FOR INSERT TO anon, authenticated WITH CHECK (bucket_id = 'vocaux');
+DROP POLICY IF EXISTS stockage_vocaux_lecture ON storage.objects;
+CREATE POLICY stockage_vocaux_lecture ON storage.objects FOR SELECT TO authenticated USING (bucket_id = 'vocaux' AND public.est_gestion());
+DROP POLICY IF EXISTS stockage_vocaux_suppr ON storage.objects;
+CREATE POLICY stockage_vocaux_suppr ON storage.objects FOR DELETE TO authenticated USING (bucket_id = 'vocaux' AND public.est_gestion());
 DROP POLICY IF EXISTS notifs_lecture ON public.notifications;
 CREATE POLICY notifs_lecture ON public.notifications FOR SELECT TO authenticated USING (destinataire_id = auth.uid());
 DROP POLICY IF EXISTS notifs_modif ON public.notifications;
@@ -170,6 +201,10 @@ GRANT SELECT ON public.parametres TO anon, authenticated;
 GRANT INSERT, UPDATE ON public.parametres TO authenticated;
 GRANT SELECT ON public.publicites TO anon;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.publicites TO authenticated;
+GRANT SELECT ON public.boutiques TO anon;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.boutiques TO authenticated;
+GRANT INSERT ON public.messages_vocaux TO anon, authenticated;
+GRANT SELECT, UPDATE, DELETE ON public.messages_vocaux TO authenticated;
 
 DO $$
 BEGIN
@@ -197,6 +232,7 @@ END $$;
 UPDATE public.commandes SET reference = upper(substr(md5(id::text), 1, 6)) WHERE reference IS NULL;
 
 INSERT INTO storage.buckets (id, name, public) VALUES ('boutique', 'boutique', true) ON CONFLICT (id) DO NOTHING;
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types) VALUES ('vocaux', 'vocaux', false, 3000000, ARRAY['audio/webm','audio/mp4','audio/ogg','audio/mpeg','audio/aac']) ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO public.parametres(cle, valeur) VALUES ('frais_livraison','500') ON CONFLICT (cle) DO NOTHING;
 

@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { sb } from './supabase'
 import config from './config.js'
 import { appliquer } from './themes.js'
 import { parler, ecouter, ecouteDispo, analyser } from './voix.js'
-import { fcfa, Sheet } from './ui.jsx'
+import { fcfa, Sheet, AideInstall } from './ui.jsx'
 import Fond from './Fond.jsx'
 import Pubs from './Pubs.jsx'
 import Recu from './Recu.jsx'
@@ -27,6 +27,62 @@ const memoriser = (reference, tel) => {
   localStorage.setItem('cmds', JSON.stringify([{ reference, tel }, ...l].slice(0, 10)))
 }
 
+const km = (a, b) => {
+  const r = x => x * Math.PI / 180
+  const h = Math.sin(r(b.lat - a.lat) / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(r(b.lng - a.lng) / 2) ** 2
+  return 12742 * Math.asin(Math.sqrt(h))
+}
+const dist = d => d < 1 ? Math.round(d * 1000) + ' m' : d.toFixed(1) + ' km'
+
+function MessageVocal({ toast, client, fini }) {
+  const [rec, setRec] = useState(null)
+  const [blob, setBlob] = useState(null)
+  const [sec, setSec] = useState(0)
+  const [envoi, setEnvoi] = useState(false)
+  const url = useMemo(() => blob ? URL.createObjectURL(blob) : null, [blob])
+  useEffect(() => { if (!rec) return; const t = setInterval(() => setSec(s => s + 1), 1000); return () => clearInterval(t) }, [rec])
+  useEffect(() => { if (rec && sec >= 60) rec.stop() }, [sec])
+  const demarrer = async () => {
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return toast('L’enregistrement n’est pas disponible sur ce navigateur. Essayez Chrome.')
+    try {
+      const flux = await navigator.mediaDevices.getUserMedia({ audio: true })
+      const mr = new MediaRecorder(flux)
+      const morceaux = []
+      mr.ondataavailable = e => morceaux.push(e.data)
+      mr.onstop = () => { flux.getTracks().forEach(t => t.stop()); setBlob(new Blob(morceaux, { type: mr.mimeType || 'audio/webm' })); setRec(null) }
+      mr.start(); setSec(0); setBlob(null); setRec(mr)
+    } catch { toast('Autorisez le micro pour enregistrer votre message.') }
+  }
+  const envoyer = async e => {
+    e.preventDefault()
+    if (!blob) return toast('Enregistrez d’abord votre message.')
+    const f = new FormData(e.target)
+    setEnvoi(true)
+    const type = (blob.type || 'audio/webm').split(';')[0]
+    const ext = type.includes('mp4') ? 'm4a' : type.includes('ogg') ? 'ogg' : type.includes('mpeg') ? 'mp3' : 'webm'
+    const chemin = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`
+    const up = await sb.storage.from('vocaux').upload(chemin, blob, { contentType: type })
+    if (up.error) { setEnvoi(false); return toast(up.error.message) }
+    const ins = await sb.from('messages_vocaux').insert({ nom: f.get('nom'), telephone: f.get('tel'), audio_path: chemin, duree: sec })
+    setEnvoi(false)
+    if (ins.error) return toast(ins.error.message)
+    localStorage.setItem('client', JSON.stringify({ nom: f.get('nom'), tel: f.get('tel') }))
+    toast('Message envoyé ✅ La boutique vous rappellera.'); setBlob(null); fini()
+  }
+  return (
+    <div className="pan"><h2>Message vocal</h2>
+      <span>Dites à la boutique ce que vous cherchez. Elle vous rappellera. Durée maximale : 1 minute.</span>
+      <form className="box" onSubmit={envoyer}>
+        <input name="nom" placeholder="Votre nom" defaultValue={client?.nom || ''} required />
+        <input name="tel" type="tel" placeholder="Votre numéro de téléphone" defaultValue={client?.tel || ''} required />
+        {rec ? <button type="button" className="btn y" onClick={() => rec.stop()}>⏹ Arrêter ({sec} s)</button> : <button type="button" className="btn" onClick={demarrer}>🎙️ {blob ? 'Réenregistrer' : 'Enregistrer mon message'}</button>}
+        {url && <audio controls src={url} />}
+        <button className="btn y" disabled={!blob || envoi}>{envoi ? 'Envoi…' : 'Envoyer à la boutique'}</button>
+      </form>
+    </div>
+  )
+}
+
 export default function App() {
   const [produits, setProduits] = useState([])
   const [cats, setCats] = useState([])
@@ -45,6 +101,10 @@ export default function App() {
   const [pubs, setPubs] = useState([])
   const [ecoute, setEcoute] = useState(false)
   const [theme, setTheme] = useState(config.theme)
+  const [boutiques, setBoutiques] = useState([])
+  const [pos, setPos] = useState(null)
+  const [installEvt, setInstallEvt] = useState(window.installEvt || null)
+  const estInstallee = window.matchMedia('(display-mode: standalone)').matches
   const client = lire('client')
 
   const go = n => { history.pushState(n, ''); setNav(n) }
@@ -56,16 +116,18 @@ export default function App() {
   useEffect(() => {
     history.replaceState(NAV0, '')
     const pop = e => setNav(e.state || NAV0)
-    window.addEventListener('popstate', pop)
-    return () => window.removeEventListener('popstate', pop)
+    const inst = () => setInstallEvt(window.installEvt)
+    window.addEventListener('popstate', pop); window.addEventListener('installpret', inst)
+    return () => { window.removeEventListener('popstate', pop); window.removeEventListener('installpret', inst) }
   }, [])
   const charger = async () => {
-    const [p, c, r, b] = await Promise.all([
+    const [p, c, r, b, bq] = await Promise.all([
       sb.from('produits').select('*').eq('actif', true).order('created_at', { ascending: false }),
       sb.from('categories').select('*').order('nom'),
       sb.from('parametres').select('*'),
-      sb.from('publicites').select('*').eq('actif', true).order('created_at', { ascending: false })])
-    setProduits(p.data || []); setCats(c.data || []); setPubs(b.data || [])
+      sb.from('publicites').select('*').eq('actif', true).order('created_at', { ascending: false }),
+      sb.from('boutiques').select('*').eq('actif', true)])
+    setProduits(p.data || []); setCats(c.data || []); setPubs(b.data || []); setBoutiques(bq.data || [])
     const m = Object.fromEntries((r.data || []).map(x => [x.cle, x.valeur]))
     setFrais(+(m.frais_livraison || 0)); setCfg({ ...config, ...m }); document.title = m.nom || config.nom
     setTheme(appliquer(m.theme || config.theme, false))
@@ -127,6 +189,12 @@ export default function App() {
     memoriser(data.reference, f.get('tel')); setSuivi(s => [data, ...s.filter(x => x.id !== data.id)])
   }
   const voirRecu = c => { setRecu(c); ouvrir('recu') }
+  const installer = () => { if (installEvt) { installEvt.prompt(); setInstallEvt(null); window.installEvt = null } }
+  const localiser = () => {
+    if (!navigator.geolocation) return toast('La localisation n’est pas disponible sur ce téléphone.')
+    navigator.geolocation.getCurrentPosition(p => setPos({ lat: p.coords.latitude, lng: p.coords.longitude }), () => toast('Autorisez la localisation pour voir les distances.'), { enableHighAccuracy: true, timeout: 12000 })
+  }
+  useEffect(() => { if (nav.p === 'boutiques' && !pos) localiser() }, [nav.p])
   const partageApp = `https://wa.me/?text=${encodeURIComponent(cfg.nom + ' : commandez ici ' + location.origin)}`
 
   const page = () => {
@@ -144,6 +212,24 @@ export default function App() {
           <button className="btn o sm" onClick={() => voirRecu(c)}>Voir le reçu</button>
         </div>))}
     </div>
+    if (nav.p === 'vocal') return <MessageVocal toast={toast} client={client} fini={fermer} />
+    if (nav.p === 'boutiques') {
+      const l = boutiques.map(b => ({ ...b, d: pos ? km(pos, { lat: b.latitude, lng: b.longitude }) : null })).sort((a, b) => (a.d ?? 1e9) - (b.d ?? 1e9))
+      return <div className="pan"><h2>Boutiques proches</h2>
+        <button className="btn y" onClick={localiser}>📍 {pos ? 'Actualiser ma position' : 'Voir les distances depuis ma position'}</button>
+        {l.length === 0 && <div className="box">Aucune boutique enregistrée pour le moment.</div>}
+        {l.map(b => (
+          <div className="box nl" key={b.id}>
+            <div className="row"><b>{b.nom}</b>{b.d != null && <span className="pr">{dist(b.d)}</span>}</div>
+            {b.adresse && <span className="small">{b.adresse}</span>}
+            <div className="row">
+              <a className="btn o sm" href={`https://www.google.com/maps/dir/?api=1&destination=${b.latitude},${b.longitude}`} target="_blank" rel="noreferrer">🧭 Itinéraire</a>
+              {b.telephone && <a className="btn o sm" href={`tel:${b.telephone}`}>📞 Appeler</a>}
+            </div>
+          </div>))}
+        {pos && <span className="small">Distance à vol d’oiseau depuis votre position.</span>}
+      </div>
+    }
     if (nav.p === 'guide') return <div className="pan"><h2>Guide vocal</h2><button className="btn y" onClick={() => parler(GUIDE.join(' '))}>🔊 Tout écouter</button>{GUIDE.map((g, i) => <div className="box" key={i}><span>{g}</span><button className="btn o sm" onClick={() => parler(g)}>🔊 Écouter</button></div>)}</div>
     return (<>
       <motion.section className="hero" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}>
@@ -157,7 +243,7 @@ export default function App() {
         {ecoute && <p className="small" style={{ position: 'relative', color: '#fff' }}>Je vous écoute… dites par exemple : deux cahiers et un cachet.</p>}
       </motion.section>
       <Pubs pubs={pubs} />
-      <div className="tuiles">{[['🔍', 'Chercher', () => document.querySelector('.search')?.focus()], ['🔏', 'Cachets', () => setCat(cats.find(c => /cachet/i.test(c.nom))?.id || '')], ['🎤', 'Commande vocale', micro], ['🚚', 'Suivre ma commande', () => go({ p: 'suivi', m: '' })], ['🛒', 'Mon panier', () => ouvrir('panier')], ['📚', 'Tout voir', () => { setCat(''); setQ('') }], ['🔊', 'Guide vocal', () => go({ p: 'guide', m: '' })], ['💬', 'WhatsApp', () => window.open('https://wa.me/' + cfg.whatsapp)], ['📤', 'Partager', () => window.open(partageApp)]].map(([e, l, f], i) => (
+      <div className="tuiles">{[['🔍', 'Chercher', () => document.querySelector('.search')?.focus()], ['🔏', 'Cachets', () => setCat(cats.find(c => /cachet/i.test(c.nom))?.id || '')], ['🎤', 'Commande vocale', micro], ['🚚', 'Suivre ma commande', () => go({ p: 'suivi', m: '' })], ['🛒', 'Mon panier', () => ouvrir('panier')], ['📚', 'Tout voir', () => { setCat(''); setQ('') }], ['🔊', 'Guide vocal', () => go({ p: 'guide', m: '' })], ['💬', 'WhatsApp', () => window.open('https://wa.me/' + cfg.whatsapp)], ['📤', 'Partager', () => window.open(partageApp)], ['🎙️', 'Message vocal', () => go({ p: 'vocal', m: '' })], ['📍', 'Boutiques proches', () => go({ p: 'boutiques', m: '' })], ...(estInstallee ? [] : [['📲', 'Installer', () => ouvrir('installer')]])].map(([e, l, f], i) => (
         <motion.button key={l} className="tuile" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * .04 }} whileTap={{ scale: .93 }} onClick={f}><i>{e}</i>{l}</motion.button>))}</div>
       <div className="chips">
         <button className={'chip' + (!cat ? ' on' : '')} onClick={() => setCat('')}>Tout</button>
@@ -218,6 +304,7 @@ export default function App() {
           <button className="btn y">Valider la commande</button>
         </form>}
       </Sheet>}
+      {nav.m === 'installer' && <Sheet key="i" close={fermer}><AideInstall evt={installEvt} installer={installer} /></Sheet>}
       {nav.m === 'recu' && recu && <Sheet key="r" close={fermer}><Recu c={recu} cfg={cfg} /></Sheet>}
     </AnimatePresence>
   </>)
