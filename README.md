@@ -15,3 +15,10 @@ Seul le nom sous l'icône installée vient de `config.js`.
 
 ## Alertes même application fermée (push)
 1. Lancer `schema.sql`. 2. Edge Functions > nouvelle fonction `push` : coller `push.ts`, désactiver la vérification JWT. 3. Edge Functions > Secrets : ajouter les 4 lignes de `push_secrets.txt`. 4. Lancer `push_activation.sql`. 5. Application boutique > Plus > Activer les alertes.
+
+## Plateforme multi-entreprises
+Une seule installation, plusieurs entreprises (librairie, gâteaux, restaurant...), chacune avec son logo, ses produits, ses commandes et son équipe, données séparées.
+- Administrateur général (super administrateur) : application boutique, onglet Entreprises : créer une entreprise, saisir l'e-mail du propriétaire, copier le lien client, suspendre ou réactiver.
+- Lien client d'une entreprise : https://VOTRE-SITE/?e=identifiant
+- Le propriétaire crée son compte dans /admin.html avec l'e-mail indiqué : il devient administrateur de son entreprise et règle tout dans Gestion, Réglages.
+- Alarme : sonne et vibre toutes les 10 secondes tant qu'une commande est en attente ou qu'un produit est au stock minimal (application ouverte). Rappels push toutes les 2 minutes si la fonction `push` est installée.

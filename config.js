@@ -1,5 +1,5 @@
 export default {
-  nom: 'Librairie Papyrus',
+  nom: 'Boutiques en ligne',
   slogan: 'Cahiers, stylos, cachets et livres, livrés chez vous.',
   theme: 'pharma',
   whatsapp: '22794567802',
