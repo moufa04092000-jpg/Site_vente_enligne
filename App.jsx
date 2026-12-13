@@ -2,129 +2,24 @@ import { useEffect, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { sb } from './supabase'
 import config from './config.js'
+import { THEMES, appliquer } from './themes.js'
+import { parler, ecouter, ecouteDispo, analyser } from './voix.js'
+import { fcfa, Sheet, Auth } from './ui.jsx'
+import Gestion from './Gestion.jsx'
+import Recu from './Recu.jsx'
 
-const fcfa = n => new Intl.NumberFormat('fr-FR').format(n || 0) + ' FCFA'
-const STATUTS = ['en attente', 'confirmée', 'livrée', 'annulée']
-const ROLES = ['client', 'gestionnaire', 'admin']
-const VIDE = { titre: '', prix: '', stock: '', seuil_alerte: '5', image_url: '', categorie_id: '', personnalisable: false }
-
-function Drawer({ close, children }) {
-  return (<>
-    <motion.div className="veil" onClick={close} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} />
-    <motion.aside className="side" initial={{ x: '100%' }} animate={{ x: 0 }} exit={{ x: '100%' }} transition={{ type: 'spring', damping: 28, stiffness: 260 }}>
-      <button className="btn o" onClick={close}>Fermer</button>{children}
-    </motion.aside>
-  </>)
-}
-
-function Auth({ toast, done }) {
-  const [inscr, setInscr] = useState(false)
-  const submit = async e => {
-    e.preventDefault()
-    const f = new FormData(e.target)
-    const email = f.get('email'), password = f.get('pw')
-    const r = inscr
-      ? await sb.auth.signUp({ email, password, options: { data: { nom: f.get('nom') } } })
-      : await sb.auth.signInWithPassword({ email, password })
-    if (r.error) return toast(r.error.message)
-    done()
-  }
-  return (
-    <form onSubmit={submit} className="box">
-      <h2>{inscr ? 'Créer un compte' : 'Se connecter'}</h2>
-      {inscr && <input name="nom" placeholder="Votre nom" required />}
-      <input name="email" type="email" placeholder="E-mail" required />
-      <input name="pw" type="password" placeholder="Mot de passe (6 caractères min.)" minLength={6} required />
-      <button className="btn">{inscr ? 'Créer mon compte' : 'Se connecter'}</button>
-      <button type="button" className="btn o" onClick={() => setInscr(!inscr)}>{inscr ? "J'ai déjà un compte" : 'Pas encore de compte ?'}</button>
-    </form>
-  )
-}
-
-function Courbe({ data }) {
-  const W = 320, H = 120, max = Math.max(1, ...data.map(d => d.v))
-  const pts = data.map((d, i) => [i * (W / (data.length - 1)), H - 8 - (d.v / max) * (H - 24)])
-  const ligne = pts.map(p => p.join(',')).join(' ')
-  return (
-    <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label="Courbe des ventes sur 14 jours">
-      <polygon points={`0,${H} ${ligne} ${W},${H}`} fill="var(--i)" opacity=".1" />
-      <motion.polyline points={ligne} fill="none" stroke="var(--i)" strokeWidth="3" strokeLinejoin="round" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 1.2 }} />
-      {pts.map((p, i) => <circle key={i} cx={p[0]} cy={p[1]} r="3.5" fill="var(--o)"><title>{data[i].j} : {fcfa(data[i].v)}</title></circle>)}
-    </svg>
-  )
-}
-
-function Gestion({ profil, cats, tick, toast, rafraichir }) {
-  const [onglet, setOnglet] = useState('tableau')
-  const [cmds, setCmds] = useState([])
-  const [prods, setProds] = useState([])
-  const [users, setUsers] = useState([])
-  const [f, setF] = useState(VIDE)
-  const load = async () => {
-    const c = await sb.from('commandes').select('*, lignes_commande(*)').order('created_at', { ascending: false })
-    setCmds(c.data || [])
-    const p = await sb.from('produits').select('*').order('titre')
-    setProds(p.data || [])
-    if (profil.role === 'admin') { const u = await sb.from('profiles').select('*').order('created_at'); setUsers(u.data || []) }
-  }
-  useEffect(() => { load() }, [tick])
-  const maj = async (table, id, v) => { const { error } = await sb.from(table).update(v).eq('id', id); error ? toast(error.message) : (load(), rafraichir()) }
-  const ajouter = async e => {
-    e.preventDefault()
-    const { error } = await sb.from('produits').insert({ ...f, prix: +f.prix, stock: +f.stock, seuil_alerte: +f.seuil_alerte, categorie_id: f.categorie_id || null })
-    if (error) return toast(error.message)
-    setF(VIDE); toast('Produit ajouté ✅'); load(); rafraichir()
-  }
-  const valides = cmds.filter(c => c.statut !== 'annulée')
-  const jours = [...Array(14)].map((_, i) => { const d = new Date(); d.setDate(d.getDate() - 13 + i); return d.toISOString().slice(0, 10) })
-  const data = jours.map(j => ({ j: j.slice(5), v: valides.filter(c => c.created_at.slice(0, 10) === j).reduce((a, c) => a + c.total, 0) }))
-  const bas = prods.filter(p => p.actif && p.stock <= p.seuil_alerte)
-  return (
-    <div className="pan">
-      <div className="chips" style={{ padding: 0 }}>
-        {[['tableau', 'Tableau de bord'], ['commandes', 'Commandes'], ['produits', 'Produits'], ...(profil.role === 'admin' ? [['equipe', 'Équipe']] : [])].map(([k, l]) =>
-          <button key={k} className={'chip' + (onglet === k ? ' on' : '')} onClick={() => setOnglet(k)}>{l}</button>)}
-      </div>
-      {onglet === 'tableau' && (<>
-        <div className="kpi">
-          <div className="box"><span className="small">Ventes (14 jours)</span><b>{fcfa(data.reduce((a, d) => a + d.v, 0))}</b></div>
-          <div className="box"><span className="small">Commandes en attente</span><b>{cmds.filter(c => c.statut === 'en attente').length}</b></div>
-        </div>
-        <div className="box"><b>Courbe des ventes</b><Courbe data={data} /></div>
-        <div className="box"><b>Stock bas ({bas.length})</b>{bas.length === 0 && <span className="small">Tout va bien.</span>}{bas.map(p => <span key={p.id}>{p.titre} : {p.stock} restant(s)</span>)}</div>
-      </>)}
-      {onglet === 'commandes' && cmds.map(c => (
-        <div className="box nl" key={c.id}>
-          <div className="row"><b>{c.nom_client}</b><span className="pr">{fcfa(c.total)}</span></div>
-          <span className="small">{c.telephone} · {c.adresse} · {new Date(c.created_at).toLocaleString('fr-FR')}</span>
-          {c.lignes_commande.map(l => <span key={l.id}>{l.quantite} × {l.titre}{l.personnalisation ? ` — texte du cachet : « ${l.personnalisation} »` : ''}</span>)}
-          <select value={c.statut} onChange={e => maj('commandes', c.id, { statut: e.target.value })}>{STATUTS.map(s => <option key={s}>{s}</option>)}</select>
-        </div>))}
-      {onglet === 'produits' && (<>
-        <form className="box" onSubmit={ajouter}>
-          <b>Ajouter un produit</b>
-          <input placeholder="Titre" value={f.titre} onChange={e => setF({ ...f, titre: e.target.value })} required />
-          <input placeholder="Prix en FCFA" type="number" min="0" value={f.prix} onChange={e => setF({ ...f, prix: e.target.value })} required />
-          <input placeholder="Stock" type="number" min="0" value={f.stock} onChange={e => setF({ ...f, stock: e.target.value })} required />
-          <input placeholder="Seuil d'alerte du stock" type="number" min="0" value={f.seuil_alerte} onChange={e => setF({ ...f, seuil_alerte: e.target.value })} required />
-          <input placeholder="Lien de la photo (facultatif)" value={f.image_url} onChange={e => setF({ ...f, image_url: e.target.value })} />
-          <select value={f.categorie_id} onChange={e => setF({ ...f, categorie_id: e.target.value })}><option value="">Catégorie</option>{cats.map(c => <option key={c.id} value={c.id}>{c.nom}</option>)}</select>
-          <label className="row" style={{ justifyContent: 'flex-start' }}><input type="checkbox" checked={f.personnalisable} onChange={e => setF({ ...f, personnalisable: e.target.checked })} />Le client choisit le texte (cachet)</label>
-          <button className="btn y">Ajouter le produit</button>
-        </form>
-        {prods.map(p => (
-          <div className="box row" key={p.id}>
-            <span>{p.titre}<br /><span className="small">{fcfa(p.prix)} · {p.actif ? 'visible' : 'masqué'}</span></span>
-            <input style={{ width: 80 }} type="number" min="0" defaultValue={p.stock} aria-label="Stock" onBlur={e => +e.target.value !== p.stock && maj('produits', p.id, { stock: +e.target.value })} />
-            <button className="btn o" onClick={() => maj('produits', p.id, { actif: !p.actif })}>{p.actif ? 'Masquer' : 'Afficher'}</button>
-          </div>))}
-      </>)}
-      {onglet === 'equipe' && users.map(u => (
-        <div className="box row" key={u.id}><span>{u.nom || u.id.slice(0, 8)}</span>
-          <select style={{ width: 'auto' }} value={u.role} onChange={e => maj('profiles', u.id, { role: e.target.value })}>{ROLES.map(r => <option key={r}>{r}</option>)}</select></div>))}
-    </div>
-  )
-}
+const PAIEMENTS = ['À la livraison', 'Airtel Money', 'Moov Money', 'Mynita', 'Orange Money']
+const ETAPES = ['en attente', 'confirmée', 'en livraison', 'livrée']
+const ITEMS = [['accueil', '🏠', 'Accueil'], ['commandes', '🧾', 'Commandes'], ['panier', '🛒', 'Panier'], ['alertes', '🔔', 'Alertes'], ['plus', '☰', 'Plus']]
+const GUIDE = [
+  'Pour chercher un produit, écrivez son nom dans la barre de recherche, ou touchez le micro et dites par exemple : deux cahiers et un cachet.',
+  'Touchez Ajouter au panier, puis ouvrez le panier en bas de l’écran.',
+  'Choisissez la livraison ou le retrait en boutique, puis votre mode de paiement.',
+  'Après la commande, votre reçu s’affiche. Vous pouvez l’imprimer ou l’envoyer sur WhatsApp.',
+  'Dans l’onglet Commandes, vous suivez votre livraison étape par étape.',
+  'Pour installer l’application, ouvrez Plus, puis touchez Installer l’application.'
+]
+const NAV0 = { p: 'accueil', m: '' }
 
 export default function App() {
   const [user, setUser] = useState(null)
@@ -135,17 +30,38 @@ export default function App() {
   const [q, setQ] = useState('')
   const [panier, setPanier] = useState({})
   const [textes, setTextes] = useState({})
-  const [vue, setVue] = useState('boutique')
-  const [modal, setModal] = useState('')
+  const [mode, setMode] = useState('livraison')
+  const [pay, setPay] = useState(PAIEMENTS[0])
+  const [frais, setFrais] = useState(0)
+  const [nav, setNav] = useState(NAV0)
   const [toasts, setToasts] = useState([])
   const [notifs, setNotifs] = useState([])
+  const [mes, setMes] = useState([])
+  const [recu, setRecu] = useState(null)
+  const [theme, setTheme] = useState(localStorage.getItem('theme') || config.theme)
+  const [voix, setVoix] = useState(localStorage.getItem('voix') === '1')
+  const [ecoute, setEcoute] = useState(false)
+  const [installEvt, setInstallEvt] = useState(null)
 
+  const go = n => { history.pushState(n, ''); setNav(n) }
+  const ouvrir = m => go({ p: nav.p, m })
+  const fermer = () => history.back()
   const toast = t => { const id = Date.now() + Math.random(); setToasts(x => [...x, { id, t }]); setTimeout(() => setToasts(x => x.filter(i => i.id !== id)), 6000) }
+
+  useEffect(() => {
+    history.replaceState(NAV0, '')
+    const pop = e => setNav(e.state || NAV0)
+    const inst = e => { e.preventDefault(); setInstallEvt(e) }
+    window.addEventListener('popstate', pop); window.addEventListener('beforeinstallprompt', inst)
+    return () => { window.removeEventListener('popstate', pop); window.removeEventListener('beforeinstallprompt', inst) }
+  }, [])
+
   const charger = async () => {
-    const [p, c] = await Promise.all([
+    const [p, c, r] = await Promise.all([
       sb.from('produits').select('*').eq('actif', true).order('created_at', { ascending: false }),
-      sb.from('categories').select('*').order('nom')])
-    setProduits(p.data || []); setCats(c.data || [])
+      sb.from('categories').select('*').order('nom'),
+      sb.from('parametres').select('*').eq('cle', 'frais_livraison').maybeSingle()])
+    setProduits(p.data || []); setCats(c.data || []); setFrais(+(r.data?.valeur || 0))
   }
   useEffect(() => {
     charger()
@@ -154,58 +70,99 @@ export default function App() {
     return () => data.subscription.unsubscribe()
   }, [])
   useEffect(() => {
-    if (!user) { setProfil(null); setNotifs([]); setVue('boutique'); return }
+    if (!user) { setProfil(null); setNotifs([]); setMes([]); return }
     sb.from('profiles').select('*').eq('id', user.id).single().then(({ data }) => setProfil(data))
     sb.from('notifications').select('*').eq('destinataire_id', user.id).order('created_at', { ascending: false }).limit(30).then(({ data }) => setNotifs(data || []))
     const ch = sb.channel('n-' + user.id).on('postgres_changes',
       { event: 'INSERT', schema: 'public', table: 'notifications', filter: `destinataire_id=eq.${user.id}` },
-      p => { setNotifs(x => [p.new, ...x]); toast('🔔 ' + p.new.message); charger() }).subscribe()
+      p => { setNotifs(x => [p.new, ...x]); toast('🔔 ' + p.new.message); if (localStorage.getItem('voix') === '1') parler(p.new.message); charger() }).subscribe()
     return () => { sb.removeChannel(ch) }
   }, [user])
+  useEffect(() => {
+    if (user && nav.p === 'commandes') sb.from('commandes').select('*, lignes_commande(*)').eq('client_id', user.id).order('created_at', { ascending: false }).then(({ data }) => setMes(data || []))
+  }, [user, nav.p, notifs.length])
 
   const gere = ['admin', 'gestionnaire'].includes(profil?.role)
   const nonLues = notifs.filter(n => !n.lue).length
   const nb = Object.values(panier).reduce((a, b) => a + b, 0)
   const lignes = produits.filter(p => panier[p.id])
-  const total = lignes.reduce((a, p) => a + p.prix * panier[p.id], 0)
+  const sousTotal = lignes.reduce((a, p) => a + p.prix * panier[p.id], 0)
+  const fraisCmd = mode === 'livraison' ? frais : 0
   const liste = produits.filter(p => (!cat || p.categorie_id === cat) && p.titre.toLowerCase().includes(q.toLowerCase()))
-  const ajout = p => panier[p.id] >= p.stock ? toast('Stock maximum atteint') : setPanier({ ...panier, [p.id]: (panier[p.id] || 0) + 1 })
+  const ajout = (p, n = 1) => setPanier(c => { const v = Math.min((c[p.id] || 0) + n, p.stock); if (v === (c[p.id] || 0)) toast('Stock maximum atteint'); return { ...c, [p.id]: v } })
   const retire = p => { const n = (panier[p.id] || 0) - 1; const c = { ...panier }; n > 0 ? c[p.id] = n : delete c[p.id]; setPanier(c) }
+  const dire = t => { toast(t); if (voix) parler(t) }
 
+  const micro = () => {
+    if (!ecouteDispo()) return toast('Le micro n’est pas disponible sur ce navigateur. Essayez Chrome.')
+    setEcoute(true)
+    ecouter(texte => {
+      if (/panier|valider/i.test(texte)) return ouvrir('panier')
+      const r = analyser(texte, produits.filter(p => p.stock > 0))
+      if (!r.length) return dire('Je n’ai pas compris. Dites par exemple : deux cahiers.')
+      r.forEach(({ p, q }) => ajout(p, q))
+      dire('Ajouté : ' + r.map(x => x.q + ' ' + x.p.titre).join(', '))
+    }, () => setEcoute(false))
+  }
   const commander = async e => {
     e.preventDefault()
-    if (!user) return setModal('auth')
+    if (!user) return ouvrir('auth')
     const f = new FormData(e.target)
-    const { error } = await sb.rpc('passer_commande', {
-      p_nom: f.get('nom'), p_tel: f.get('tel'), p_adresse: f.get('adr'),
-      p_lignes: Object.entries(panier).map(([produit_id, quantite]) => ({ produit_id, quantite, texte: textes[produit_id] || null })) })
+    const { data, error } = await sb.rpc('passer_commande', {
+      p_nom: f.get('nom'), p_tel: f.get('tel'), p_adresse: mode === 'livraison' ? f.get('adr') : '',
+      p_lignes: Object.entries(panier).map(([produit_id, quantite]) => ({ produit_id, quantite, texte: textes[produit_id] || null })),
+      p_paiement: pay, p_mode: mode })
     if (error) return toast(error.message)
-    setPanier({}); setTextes({}); setModal(''); toast('Commande envoyée ✅'); charger()
+    const r = await sb.from('commandes').select('*, lignes_commande(*)').eq('id', data).single()
+    setRecu(r.data); setPanier({}); setTextes({}); charger()
+    const n = { p: nav.p, m: 'recu' }
+    history.replaceState(n, ''); setNav(n)
+    dire('Commande envoyée. Votre reçu est prêt.')
   }
   const toutLu = async () => {
     await sb.from('notifications').update({ lue: true }).eq('destinataire_id', user.id).eq('lue', false)
     setNotifs(notifs.map(n => ({ ...n, lue: true })))
   }
-  const wa = `https://wa.me/${config.whatsapp}?text=${encodeURIComponent('Bonjour ' + config.nom + ', je voudrais commander : ' + lignes.map(p => panier[p.id] + ' x ' + p.titre).join(', ') + ' (total ' + fcfa(total) + ')')}`
+  const installer = async () => {
+    if (!installEvt) return toast('Android : menu ⋮ puis Installer l’application. iPhone : Partager puis Sur l’écran d’accueil.')
+    installEvt.prompt(); setInstallEvt(null)
+  }
+  const choisirTheme = id => setTheme(appliquer(id))
+  const basculerVoix = () => { const v = !voix; setVoix(v); localStorage.setItem('voix', v ? '1' : '0'); if (v) parler('Voix activée') }
+  const voirRecu = c => { setRecu(c); ouvrir('recu') }
+  const connexionRequise = <div className="box"><span>Connectez-vous pour voir cette page.</span><button className="btn" onClick={() => ouvrir('auth')}>Connexion</button></div>
 
-  return (<>
-    <header className="bar">
-      <span className="logo">{config.nom}</span>
-      {gere && <button className="btn o" onClick={() => setVue(vue === 'gestion' ? 'boutique' : 'gestion')}>{vue === 'gestion' ? 'Boutique' : 'Gestion'}</button>}
-      {user && <button className="ic" aria-label="Alertes" onClick={() => setModal('notifs')}>🔔{nonLues > 0 && <b>{nonLues}</b>}</button>}
-      <button className="ic" aria-label="Panier" onClick={() => setModal('panier')}>🛒{nb > 0 && <b>{nb}</b>}</button>
-      {user ? <button className="btn o" onClick={() => sb.auth.signOut()}>Quitter</button> : <button className="btn" onClick={() => setModal('auth')}>Connexion</button>}
-    </header>
-
-    <div className="toasts"><AnimatePresence>{toasts.map(t => (
-      <motion.div key={t.id} className="toast" initial={{ x: 80, opacity: 0 }} animate={{ x: 0, opacity: 1 }} exit={{ opacity: 0 }}>{t.t}</motion.div>))}</AnimatePresence></div>
-
-    {vue === 'gestion' && gere ? <Gestion profil={profil} cats={cats} tick={notifs.length} toast={toast} rafraichir={charger} /> : (<>
-      <motion.section className="hero" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
+  const page = () => {
+    if (nav.p === 'gestion' && gere) return <Gestion profil={profil} cats={cats} tick={notifs.length} toast={toast} rafraichir={charger} voirRecu={voirRecu} />
+    if (nav.p === 'commandes') return <div className="pan"><h2>Mes commandes</h2>{!user ? connexionRequise : mes.length === 0 ? <div className="box">Aucune commande pour le moment.</div> : mes.map(c => (
+      <div className="box nl" key={c.id}>
+        <div className="row"><b>Commande n° {c.numero}</b><span className="pr">{fcfa(c.total)}</span></div>
+        <span className="small">{new Date(c.created_at).toLocaleString('fr-FR')} · {c.mode === 'retrait' ? 'Retrait en boutique' : 'Livraison'} · {c.paiement}</span>
+        {c.statut === 'annulée' ? <b>Commande annulée</b> : <><div className="steps">{ETAPES.map((s, i) => <i key={s} className={i <= ETAPES.indexOf(c.statut) ? 'on' : ''} />)}</div><span><b>{c.statut}</b></span></>}
+        <button className="btn o sm" onClick={() => voirRecu(c)}>Voir le reçu</button>
+      </div>))}</div>
+    if (nav.p === 'alertes') return <div className="pan"><div className="row"><h2>Alertes</h2><button className="btn o sm" onClick={toutLu}>Tout marquer lu</button></div>{!user ? connexionRequise : notifs.length === 0 ? <div className="box">Aucune alerte pour le moment.</div> : notifs.map(n => <div key={n.id} className={'box' + (n.lue ? '' : ' nl')}><span>{n.message}</span><span className="small">{new Date(n.created_at).toLocaleString('fr-FR')}</span></div>)}</div>
+    if (nav.p === 'themes') return <div className="pan"><h2>Thèmes</h2><div className="themes">{THEMES.map(t => <button key={t.id} className={'sw' + (theme === t.id ? ' on' : '')} onClick={() => choisirTheme(t.id)}><i style={{ background: t.i }} /><i style={{ background: t.o }} /><i style={{ background: t.bg, border: '1px solid #8884' }} />{t.nom}</button>)}</div></div>
+    if (nav.p === 'guide') return <div className="pan"><h2>Guide vocal</h2><button className="btn y" onClick={() => parler(GUIDE.join(' '))}>🔊 Tout écouter</button>{GUIDE.map((g, i) => <div className="box" key={i}><span>{g}</span><button className="btn o sm" onClick={() => parler(g)}>🔊 Écouter</button></div>)}{gere && <div className="box"><span>Gestionnaires : ouvrez Plus puis Gestion pour voir les ventes, les commandes et le stock minimal.</span><button className="btn o sm" onClick={() => parler('Gestionnaires : ouvrez Plus puis Gestion pour voir les ventes, les commandes et le stock minimal.')}>🔊 Écouter</button></div>}</div>
+    if (nav.p === 'plus') return <div className="pan"><h2>Plus</h2>
+      {user && <div className="box"><b>{profil?.nom || user.email}</b><span className="small">{profil?.role}</span></div>}
+      {gere && <button className="btn" onClick={() => go({ p: 'gestion', m: '' })}>📊 Gestion de la boutique</button>}
+      <button className="btn o" onClick={() => go({ p: 'themes', m: '' })}>🎨 Thèmes</button>
+      <button className="btn o" onClick={() => go({ p: 'guide', m: '' })}>🔊 Guide vocal</button>
+      <button className="btn o" onClick={basculerVoix}>{voix ? '🔇 Désactiver' : '🔔 Activer'} la voix des alertes</button>
+      <button className="btn o" onClick={installer}>📲 Installer l’application</button>
+      <a className="btn o" href={`https://wa.me/${config.whatsapp}`} target="_blank" rel="noreferrer">💬 Nous écrire sur WhatsApp</a>
+      {user ? <button className="btn o" onClick={() => sb.auth.signOut()}>Se déconnecter</button> : <button className="btn" onClick={() => ouvrir('auth')}>Connexion</button>}
+    </div>
+    return (<>
+      <motion.section className="hero" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}>
         <div className="stamp">{config.nom}<br />{config.ville}</div>
         <h1>{config.slogan}</h1>
-        <p>Cachets personnalisés sur commande.</p>
-        <input className="search" placeholder="Rechercher un produit" value={q} onChange={e => setQ(e.target.value)} />
+        <div className="row" style={{ position: 'relative', marginTop: 12 }}>
+          <input className="search" placeholder="Rechercher un produit" value={q} onChange={e => setQ(e.target.value)} />
+          <motion.button whileTap={{ scale: .9 }} animate={ecoute ? { scale: [1, 1.15, 1] } : {}} transition={{ repeat: Infinity, duration: .8 }} className="ic mic" aria-label="Commander par la voix" onClick={micro}>🎤</motion.button>
+        </div>
+        {ecoute && <p className="small" style={{ position: 'relative', color: '#fff' }}>Je vous écoute… dites par exemple : deux cahiers et un cachet.</p>}
       </motion.section>
       <div className="chips">
         <button className={'chip' + (!cat ? ' on' : '')} onClick={() => setCat('')}>Tout</button>
@@ -214,42 +171,60 @@ export default function App() {
       <div className="grid">
         {liste.length === 0 && <p className="box">Aucun produit pour le moment.</p>}
         {liste.map((p, i) => (
-          <motion.div layout key={p.id} className="card" initial={{ opacity: 0, scale: .95 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: Math.min(i, 8) * .04 }} whileHover={{ y: -4 }}>
+          <motion.div layout key={p.id} className="card" initial={{ opacity: 0, scale: .95 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: Math.min(i, 8) * .04 }}>
             <div className="im" style={p.image_url ? { backgroundImage: `url(${p.image_url})` } : {}}>{!p.image_url && (p.personnalisable ? '🔏' : '✏️')}</div>
-            <div className="in"><b>{p.titre}</b><span className="pr">{fcfa(p.prix)}</span>
+            <div className="in"><span className="small">{cats.find(c => c.id === p.categorie_id)?.nom}</span><b>{p.titre}</b><span className="pr">{fcfa(p.prix)}</span>
               <span className="small">{p.stock > 0 ? `${p.stock} en stock` : 'Épuisé'}{p.personnalisable ? ' · texte au choix' : ''}</span>
-              <button className="btn y" disabled={p.stock < 1} onClick={() => ajout(p)}>Ajouter au panier</button></div>
+              <motion.button whileTap={{ scale: .94 }} className="btn y sm" disabled={p.stock < 1} onClick={() => ajout(p)}>Ajouter</motion.button></div>
           </motion.div>))}
       </div>
-      <footer className="foot small">{config.nom} · {config.ville} · <a href={`https://wa.me/${config.whatsapp}`}>WhatsApp</a></footer>
-    </>)}
+    </>)
+  }
 
+  return (<>
+    <header className="bar">
+      <span className="logo">{config.nom}</span>
+      {nav.p !== 'accueil' && <button className="btn o sm" onClick={fermer}>← Retour</button>}
+    </header>
+    <div className="toasts"><AnimatePresence>{toasts.map(t => (
+      <motion.div key={t.id} className="toast" initial={{ y: -30, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ opacity: 0 }}>{t.t}</motion.div>))}</AnimatePresence></div>
+    <AnimatePresence mode="wait">
+      <motion.main key={nav.p} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: .18 }}>{page()}</motion.main>
+    </AnimatePresence>
+    <nav className="nav">
+      {ITEMS.map(([k, e, l]) => {
+        const on = k === 'panier' ? nav.m === 'panier' : nav.p === k && !nav.m
+        return (<button key={k} className={on ? 'on' : ''} onClick={() => k === 'panier' ? ouvrir('panier') : go({ p: k, m: '' })}>
+          {on && <motion.span layoutId="pill" className="pill" />}
+          <span className="e">{e}</span>{l}
+          {k === 'panier' && nb > 0 && <b>{nb}</b>}{k === 'alertes' && nonLues > 0 && <b>{nonLues}</b>}
+        </button>)
+      })}
+    </nav>
     <AnimatePresence>
-      {modal === 'panier' && <Drawer key="p" close={() => setModal('')}>
+      {nav.m === 'panier' && <Sheet key="p" close={fermer}>
         <h2>Mon panier</h2>
         {lignes.length === 0 && <p>Votre panier est vide. Ajoutez un produit pour commencer.</p>}
-        <form onSubmit={commander} className="box">
+        {lignes.length > 0 && <form onSubmit={commander} className="box">
           {lignes.map(p => <div key={p.id} className="box">
             <div className="row"><span>{p.titre}</span>
               <span className="row"><button type="button" className="ic" onClick={() => retire(p)}>−</button>{panier[p.id]}<button type="button" className="ic" onClick={() => ajout(p)}>+</button></span></div>
             {p.personnalisable && <input placeholder="Texte à mettre sur le cachet" value={textes[p.id] || ''} onChange={e => setTextes({ ...textes, [p.id]: e.target.value })} required />}
           </div>)}
-          {lignes.length > 0 && <>
-            <b>Total : {fcfa(total)}</b>
-            <input name="nom" placeholder="Votre nom" defaultValue={profil?.nom || ''} required />
-            <input name="tel" placeholder="Téléphone" defaultValue={profil?.telephone || ''} required />
-            <input name="adr" placeholder="Adresse de livraison" required />
-            <button className="btn y">{user ? 'Commander (paiement à la livraison)' : 'Se connecter pour commander'}</button>
-            <a className="btn o" style={{ textAlign: 'center', textDecoration: 'none' }} href={wa} target="_blank" rel="noreferrer">Commander sur WhatsApp</a>
-          </>}
-        </form>
-      </Drawer>}
-      {modal === 'auth' && <Drawer key="a" close={() => setModal('')}><Auth toast={toast} done={() => setModal('')} /></Drawer>}
-      {modal === 'notifs' && <Drawer key="n" close={() => setModal('')}>
-        <div className="row"><h2>Alertes</h2><button className="btn o" onClick={toutLu}>Tout marquer lu</button></div>
-        {notifs.length === 0 && <p>Aucune alerte pour le moment.</p>}
-        {notifs.map(n => <div key={n.id} className={'box' + (n.lue ? '' : ' nl')}><span>{n.message}</span><span className="small">{new Date(n.created_at).toLocaleString('fr-FR')}</span></div>)}
-      </Drawer>}
+          <div className="row"><label><input type="radio" checked={mode === 'livraison'} onChange={() => setMode('livraison')} /> Livraison</label><label><input type="radio" checked={mode === 'retrait'} onChange={() => setMode('retrait')} /> Retrait en boutique</label></div>
+          <input name="nom" placeholder="Votre nom" defaultValue={profil?.nom || ''} required />
+          <input name="tel" placeholder="Téléphone" defaultValue={profil?.telephone || ''} required />
+          {mode === 'livraison' && <input name="adr" placeholder="Adresse de livraison" required />}
+          <select value={pay} onChange={e => setPay(e.target.value)}>{PAIEMENTS.map(x => <option key={x}>{x}</option>)}</select>
+          {pay !== PAIEMENTS[0] && <span className="small">Envoyez {fcfa(sousTotal + fraisCmd)} par {pay} au {config.paiementNumero}, puis gardez le message de confirmation.</span>}
+          <div className="row"><span>Produits</span><span>{fcfa(sousTotal)}</span></div>
+          <div className="row"><span>Livraison</span><span>{fcfa(fraisCmd)}</span></div>
+          <div className="row"><b>Total</b><b className="pr">{fcfa(sousTotal + fraisCmd)}</b></div>
+          <button className="btn y">{user ? 'Valider la commande' : 'Se connecter pour commander'}</button>
+        </form>}
+      </Sheet>}
+      {nav.m === 'auth' && <Sheet key="a" close={fermer}><Auth toast={toast} done={fermer} /></Sheet>}
+      {nav.m === 'recu' && recu && <Sheet key="r" close={fermer}><Recu c={recu} /></Sheet>}
     </AnimatePresence>
   </>)
 }

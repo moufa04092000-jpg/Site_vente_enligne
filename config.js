@@ -1,7 +1,8 @@
 export default {
   nom: 'Librairie Papyrus',
   slogan: 'Cahiers, stylos, cachets et livres, livrés chez vous.',
-  couleur: '#1b2f5e',
+  theme: 'indigo',
   whatsapp: '22794567802',
+  paiementNumero: '94 56 78 02',
   ville: 'Maradi'
 }
