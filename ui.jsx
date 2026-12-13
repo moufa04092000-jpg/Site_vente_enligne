@@ -55,26 +55,26 @@ export function Courbe({ data }) {
   )
 }
 
-export async function televerser(fichier, dossier = 'public') {
+export async function televerser(fichier) {
   const img = await new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = ko; i.src = URL.createObjectURL(fichier) })
   const k = Math.min(1, 900 / Math.max(img.width, img.height))
   const cv = document.createElement('canvas')
   cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k)
   cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height)
   const blob = await new Promise(ok => cv.toBlob(ok, 'image/jpeg', .82))
-  const nom = `${dossier}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`
+  const nom = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`
   const { error } = await sb.storage.from('boutique').upload(nom, blob, { contentType: 'image/jpeg' })
   if (error) throw error
   return sb.storage.from('boutique').getPublicUrl(nom).data.publicUrl
 }
 
-export function Photo({ valeur, change, toast, dossier, label = 'Choisir une photo' }) {
+export function Photo({ valeur, change, toast, label = 'Choisir une photo' }) {
   const [charge, setCharge] = useState(false)
   const choisir = async e => {
     const f = e.target.files[0]
     if (!f) return
     setCharge(true)
-    try { change(await televerser(f, dossier)); toast('Photo envoyée ✅') } catch (err) { toast(err.message || 'Envoi impossible') }
+    try { change(await televerser(f)); toast('Photo envoyée ✅') } catch (err) { toast(err.message || 'Envoi impossible') }
     setCharge(false); e.target.value = ''
   }
   return (
@@ -99,5 +99,3 @@ export function AideInstall({ evt, installer }) {
     <span className="small">Si l’option n’apparaît pas, actualisez la page et attendez quelques secondes.</span>
   </>)
 }
-
-export const versCfg = (e, base) => ({ ...base, id: e.id, slug: e.slug, type: e.type, nom: e.nom, slogan: e.slogan || base.slogan, ville: e.ville || '', whatsapp: e.whatsapp || base.whatsapp, paiementNumero: e.paiement_numero || '', theme: e.theme || base.theme, logo: e.logo, frais_livraison: e.frais_livraison || 0 })
