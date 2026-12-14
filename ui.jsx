@@ -79,7 +79,7 @@ export function Photo({ valeur, change, toast, dossier, label = 'Choisir une pho
   }
   return (
     <div className="row" style={{ justifyContent: 'flex-start' }}>
-      {valeur && <img src={valeur} alt="" style={{ width: 44, height: 44, borderRadius: 10, objectFit: 'cover' }} />}
+      {valeur && <img src={valeur} alt="" style={{ width: 44, height: 44, borderRadius: 10, objectFit: 'contain' }} />}
       <label className="btn o sm">{charge ? 'Envoi…' : label}<input type="file" accept="image/*" hidden onChange={choisir} /></label>
     </div>
   )

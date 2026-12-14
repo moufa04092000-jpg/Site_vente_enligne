@@ -26,7 +26,7 @@ button,input,select{font:inherit;color:inherit}
 .chip.on{background:var(--i);color:var(--x);border-color:var(--i)}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;padding:12px}
 .card{background:color-mix(in srgb,var(--c) 93%,transparent);border-radius:16px;overflow:hidden;border:1px solid var(--l);display:flex;flex-direction:column}
-.im{height:92px;display:grid;place-items:center;font-size:1.8rem;background:var(--l) center/cover}
+.im{aspect-ratio:1/1;display:grid;place-items:center;font-size:2.2rem;background:var(--l) center/contain no-repeat;cursor:zoom-in}
 .in{padding:10px;display:flex;flex-direction:column;gap:4px;flex:1}
 .pr{color:var(--i);font-weight:800}
 .small{font-size:.8rem;opacity:.72}
@@ -87,7 +87,7 @@ main{position:relative;z-index:1}
 .pts{display:flex;gap:4px;margin-top:6px}
 .pts i{width:14px;height:4px;border-radius:3px;background:currentColor;opacity:.35}
 .pts i.on{opacity:1}
-.lg{height:26px;width:26px;border-radius:7px;object-fit:cover;vertical-align:middle;margin-right:8px}
+.lg{height:26px;width:26px;border-radius:7px;object-fit:contain;vertical-align:middle;margin-right:8px}
 .feuille{position:absolute;top:-30px;font-style:normal;font-size:1.1rem;animation:tombe 10s linear infinite}
 @keyframes tombe{to{transform:translate(70px,110vh) rotate(360deg)}}
 .tuile i{animation:bob 3s ease-in-out infinite}

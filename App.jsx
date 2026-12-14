@@ -11,6 +11,7 @@ import Recu from './Recu.jsx'
 import GuideVideo from './GuideVideo.jsx'
 import { guideClient } from './guides.js'
 import { modele } from './modeles.js'
+import { manifestePour } from './manifeste.js'
 import { THEMES } from './themes.js'
 
 const PAIEMENTS = ['À la livraison', 'Airtel Money', 'Moov Money', 'Mynita', 'Orange Money']
@@ -98,6 +99,7 @@ export default function App() {
   const [ent, setEnt] = useState(null)
   const [entreprises, setEntreprises] = useState(null)
   const mod = modele(ent?.type)
+  const [photoVue, setPhotoVue] = useState(null)
   const [nav, setNav] = useState(NAV0)
   const [toasts, setToasts] = useState([])
   const [recu, setRecu] = useState(null)
@@ -164,6 +166,7 @@ export default function App() {
     return () => clearInterval(t)
   }, [nav.p, ent?.id])
 
+  useEffect(() => { if (ent && ent.app_separee !== false) manifestePour(ent, THEMES.find(t => t.id === theme)?.i || '#0a8a5f') }, [ent?.id, ent?.nom, ent?.logo, ent?.app_separee, theme])
   const nb = Object.values(panier).reduce((a, b) => a + b, 0)
   const lignes = produits.filter(p => panier[p.id])
   const sousTotal = lignes.reduce((a, p) => a + p.prix * panier[p.id], 0)
@@ -274,7 +277,7 @@ export default function App() {
         {liste.length === 0 && <p className="box">Aucun produit pour le moment.</p>}
         {liste.map((p, i) => (
           <motion.div key={p.id} className="card" initial={{ opacity: 0, scale: .95 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: Math.min(i, 8) * .04 }}>
-            <div className="im" style={p.image_url ? { backgroundImage: `url(${p.image_url})` } : {}}>{!p.image_url && (p.personnalisable ? mod.perso : mod.icone)}</div>
+            <div className="im" onClick={() => { if (p.image_url) { setPhotoVue(p.image_url); ouvrir('photo') } }} style={p.image_url ? { backgroundImage: `url(${p.image_url})` } : {}}>{!p.image_url && (p.personnalisable ? mod.perso : mod.icone)}</div>
             <div className="in"><span className="small">{cats.find(c => c.id === p.categorie_id)?.nom}</span><b>{p.titre}</b><span className="pr">{fcfa(p.prix)}</span>
               <span className="small">{p.stock > 0 ? `${p.stock} en stock` : 'Épuisé'}{p.personnalisable ? ' · texte au choix' : ''}</span>
               <motion.button whileTap={{ scale: .94 }} className="btn y sm" disabled={p.stock < 1} onClick={() => ajout(p)}>Ajouter</motion.button></div>
@@ -338,6 +341,7 @@ export default function App() {
         </form>}
       </Sheet>}
       {nav.m === 'installer' && <Sheet key="i" close={fermer}><AideInstall evt={installEvt} installer={installer} /></Sheet>}
+      {nav.m === 'photo' && photoVue && <Sheet key="ph" close={fermer}><img src={photoVue} alt="" style={{ width: '100%', borderRadius: 12 }} /></Sheet>}
       {nav.m === 'recu' && recu && <Sheet key="r" close={fermer}><Recu c={recu} cfg={cfg} /></Sheet>}
     </AnimatePresence>
   </>)

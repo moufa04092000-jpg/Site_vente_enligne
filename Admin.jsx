@@ -10,6 +10,7 @@ import Gestion from './Gestion.jsx'
 import Recu from './Recu.jsx'
 import GuideVideo from './GuideVideo.jsx'
 import { guideAdmin } from './guides.js'
+import { manifestePour } from './manifeste.js'
 
 const NAV0 = { p: 'gestion', m: '' }
 const debloquerSon = () => {
@@ -62,6 +63,7 @@ function Entreprises({ liste, courant, toast, recharger, choisir }) {
             <button className="btn sm" onClick={() => choisir(e.id)}>Gérer</button>
             <button className="btn o sm" onClick={() => navigator.clipboard?.writeText(lien(e)).then(() => toast('Lien copié ✅'))}>Copier le lien client</button>
             <button className="btn o sm" onClick={async () => { await sb.from('entreprises').update({ actif: !e.actif }).eq('id', e.id); recharger() }}>{e.actif ? 'Suspendre' : 'Réactiver'}</button>
+            <button className="btn o sm" onClick={async () => { await sb.from('entreprises').update({ app_separee: !e.app_separee }).eq('id', e.id); recharger() }}>{e.app_separee ? '📲 App séparée : oui' : '📲 App séparée : non'}</button>
           </div>
         </div>))}
     </div>
@@ -132,6 +134,7 @@ export default function Admin() {
   }, [user])
   useEffect(() => { if (super_) chargerListe() }, [profil?.role])
   useEffect(() => { charger(); verifier() }, [idActif])
+  useEffect(() => { if (ent && !super_ && ent.app_separee !== false) manifestePour(ent, '#141414', true) }, [ent?.id, ent?.nom, ent?.logo, ent?.app_separee, super_])
   useEffect(() => {
     if (!idActif) return
     verifier()
@@ -180,6 +183,7 @@ export default function Admin() {
   const alarmeOn = alarme.cmds > 0 || alarme.stock > 0
   useEffect(() => { navigator.serviceWorker?.ready.then(r => r.pushManager?.getSubscription()).then(a => setPush(!!a)).catch(() => {}) }, [perm])
   const testerAlerte = () => { debloquerSon(); alerter('Test d’alerte', ent?.nom); setTic(x => x + 1); toast('Test lancé : vous devez entendre un bip et sentir une vibration. Sinon, montez le volume des médias.') }
+  const testerFermee = async () => { const { error } = await sb.rpc('tester_alerte'); toast(error ? error.message : 'Fermez l’application maintenant : une notification arrive dans quelques secondes.') }
   const son = window.sonCtx?.state === 'running'
   const carteAlertes = <div className="box"><b>Centre d’alertes</b>
     <span>{perm === 'granted' ? '✅' : '⚠️'} Notifications du téléphone : {perm === 'granted' ? 'autorisées' : perm === 'denied' ? 'bloquées (Chrome > ⋮ > Paramètres > Paramètres du site > Notifications)' : 'pas encore autorisées'}</span>
@@ -188,6 +192,7 @@ export default function Admin() {
     <span>{push ? '✅ Alertes application fermée : actives' : '⚠️ Alertes application fermée : non activées'}</span>
     <button className="btn y" onClick={activerAlertes}>🔔 Activer les alertes</button>
     <button className="btn o" onClick={testerAlerte}>🔊 Tester le son et la vibration</button>
+    <button className="btn o" onClick={testerFermee}>📴 Tester l’alerte application fermée</button>
   </div>
 
   const page = () => {

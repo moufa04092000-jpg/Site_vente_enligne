@@ -222,6 +222,7 @@ export default function Gestion({ ent, profil, cats, tick, toast, rafraichir, vo
           {champ('whatsapp', 'WhatsApp avec indicatif (ex. 22794567802)')}
           {champ('paiement_numero', 'Numéro de paiement mobile')}
           {champ('frais_livraison', 'Frais de livraison (FCFA)', 'number')}
+          <label className="row" style={{ justifyContent: 'flex-start' }}><input type="checkbox" checked={rg.app_separee ?? ent.app_separee ?? true} onChange={e => setRg({ ...rg, app_separee: e.target.checked })} />Installable comme application séparée (nom et logo de l’entreprise)</label>
           <label className="small">Thème (vu par les clients)<select value={rg.theme ?? ent.theme} onChange={e => setRg({ ...rg, theme: e.target.value })}>{THEMES.map(t => <option key={t.id} value={t.id}>{t.nom}</option>)}</select></label>
           <span className="small">Logo</span>
           <Photo dossier={eid} valeur={rg.logo ?? ent.logo} change={u => setRg({ ...rg, logo: u })} toast={toast} label="Choisir le logo" />

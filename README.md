@@ -27,3 +27,7 @@ Une seule installation, plusieurs entreprises (librairie, gâteaux, restaurant..
 - Chaque entreprise a un type (librairie, gâteaux, restaurant, autre) : icônes, exemples vocaux et types de produits adaptés. Le super administrateur peut changer le type dans l'onglet Entreprises.
 - Commandes : En cours, Terminées, Archives. Masquer (archiver) ou supprimer une commande. Une commande annulée ou supprimée remet le stock.
 - Guide en vidéo : doigt animé qui montre quoi toucher, pour les clients et pour la gestion.
+
+## Application séparée par entreprise
+Quand « Installable comme application séparée » est activé (Réglages, ou Entreprises pour le super administrateur), l'installation depuis le lien client `?e=identifiant` crée une application avec le nom et le logo de l'entreprise.
+Test d'alerte application fermée : Alertes > « Tester l'alerte application fermée ».
