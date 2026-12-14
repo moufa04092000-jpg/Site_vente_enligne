@@ -4,7 +4,7 @@ import { sb } from './supabase'
 import config from './config.js'
 import { THEMES, appliquer } from './themes.js'
 import { parler } from './voix.js'
-import { Sheet, Auth, AideInstall, versCfg } from './ui.jsx'
+import { Sheet, Auth, AideInstall, versCfg, NouveauMotDePasse, ReinitMotDePasse } from './ui.jsx'
 import Fond from './Fond.jsx'
 import Gestion from './Gestion.jsx'
 import Recu from './Recu.jsx'
@@ -54,6 +54,7 @@ function Entreprises({ liste, courant, toast, recharger, choisir }) {
         <button className="btn y">Créer l’entreprise</button>
         <span className="small">Le propriétaire crée son compte avec cet e-mail dans l’application de gestion et devient administrateur de son entreprise.</span>
       </form>
+      <ReinitMotDePasse toast={toast} />
       {liste.map(e => (
         <div className={'box' + (courant === e.id ? ' nl' : '')} key={e.id}>
           <div className="row"><b>{e.logo && <img className="lg" src={e.logo} alt="" />}{e.nom}</b><span className="small">{e.type} · {e.actif ? 'active' : 'suspendue'}</span></div>
@@ -88,6 +89,7 @@ export default function Admin() {
   const [installEvt, setInstallEvt] = useState(window.installEvt || null)
   const [alarme, setAlarme] = useState({ cmds: 0, stock: 0 })
   const [pause, setPause] = useState(0)
+  const [recup, setRecup] = useState(false)
   const [push, setPush] = useState(false)
   const [, setTic] = useState(0)
 
@@ -106,7 +108,7 @@ export default function Admin() {
   }, [])
   useEffect(() => {
     sb.auth.getSession().then(({ data }) => { setUser(data.session?.user ?? null); setPret(true) })
-    const { data } = sb.auth.onAuthStateChange((_, s) => setUser(s?.user ?? null))
+    const { data } = sb.auth.onAuthStateChange((ev, s) => { setUser(s?.user ?? null); if (ev === 'PASSWORD_RECOVERY') setRecup(true) })
     return () => data.subscription.unsubscribe()
   }, [])
   const chargerListe = async () => { const { data } = await sb.from('entreprises').select('*').order('created_at'); setListe(data || []) }
@@ -196,6 +198,7 @@ export default function Admin() {
   </div>
 
   const page = () => {
+    if (recup && user) return <div className="pan"><NouveauMotDePasse toast={toast} fini={() => setRecup(false)} /></div>
     if (!pret || (user && !profil)) return <div className="pan"><div className="box">Chargement…</div></div>
     if (!user) return <div className="pan"><h2>Espace gestion</h2><Auth toast={toast} done={() => {}} /></div>
     if (!gere) return <div className="pan"><div className="box"><b>Compte en attente</b><span>Demandez à votre administrateur de vous ajouter à l’équipe avec l’e-mail de ce compte, puis reconnectez-vous.</span><button className="btn o" onClick={() => sb.auth.signOut()}>Se déconnecter</button></div></div>

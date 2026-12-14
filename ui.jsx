@@ -15,29 +15,74 @@ export function Sheet({ close, children }) {
   </>)
 }
 
-export function Auth({ toast, done }) {
-  const [inscr, setInscr] = useState(false)
+export function Auth({ toast, done, retour = '/admin.html' }) {
+  const [mode, setMode] = useState('connexion')
   const submit = async e => {
     e.preventDefault()
     const f = new FormData(e.target)
-    const email = f.get('email'), password = f.get('pw')
-    const r = inscr
+    const email = f.get('email')
+    if (mode === 'oubli') {
+      const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + retour })
+      return toast(error ? error.message : 'Si ce compte existe, un lien vient d’être envoyé par e-mail. Regardez aussi les courriers indésirables.')
+    }
+    const password = f.get('pw')
+    const r = mode === 'inscription'
       ? await sb.auth.signUp({ email, password, options: { data: { nom: f.get('nom') } } })
       : await sb.auth.signInWithPassword({ email, password })
     if (r.error) {
       const m = r.error.message
-      return toast(m === 'Invalid login credentials' ? 'Mot de passe incorrect, ou compte pas encore créé. Touchez « Pas encore de compte ? » pour le créer.' : m === 'Email not confirmed' ? 'Confirmez d’abord votre e-mail (lien reçu dans votre boîte).' : m)
+      return toast(m === 'Invalid login credentials' ? 'Mot de passe incorrect, ou compte pas encore créé.' : m === 'Email not confirmed' ? 'Confirmez d’abord votre e-mail (lien reçu dans votre boîte).' : m)
     }
     done()
   }
   return (
     <form onSubmit={submit} className="box">
-      <h2>{inscr ? 'Créer un compte' : 'Se connecter'}</h2>
-      {inscr && <input name="nom" placeholder="Votre nom" required />}
+      <h2>{mode === 'inscription' ? 'Créer un compte' : mode === 'oubli' ? 'Mot de passe oublié' : 'Se connecter'}</h2>
+      {mode === 'inscription' && <input name="nom" placeholder="Votre nom" required />}
       <input name="email" type="email" placeholder="E-mail" required />
-      <input name="pw" type="password" placeholder="Mot de passe (6 caractères min.)" minLength={6} required />
-      <button className="btn">{inscr ? 'Créer mon compte' : 'Se connecter'}</button>
-      <button type="button" className="btn o" onClick={() => setInscr(!inscr)}>{inscr ? "J'ai déjà un compte" : 'Pas encore de compte ?'}</button>
+      {mode !== 'oubli' && <input name="pw" type="password" placeholder="Mot de passe (6 caractères min.)" minLength={6} required />}
+      <button className="btn">{mode === 'inscription' ? 'Créer mon compte' : mode === 'oubli' ? 'Envoyer le lien par e-mail' : 'Se connecter'}</button>
+      {mode === 'connexion' && <button type="button" className="btn o" onClick={() => setMode('oubli')}>Mot de passe oublié ?</button>}
+      <button type="button" className="btn o" onClick={() => setMode(mode === 'connexion' ? 'inscription' : 'connexion')}>{mode === 'inscription' ? "J'ai déjà un compte" : mode === 'oubli' ? 'Retour à la connexion' : 'Pas encore de compte ?'}</button>
+      {mode === 'oubli' && <span className="small">Pas de courrier reçu ? Demandez à votre administrateur de changer votre mot de passe.</span>}
+    </form>
+  )
+}
+
+export function NouveauMotDePasse({ toast, fini }) {
+  const submit = async e => {
+    e.preventDefault()
+    const f = new FormData(e.target)
+    if (f.get('a') !== f.get('b')) return toast('Les deux mots de passe sont différents.')
+    const { error } = await sb.auth.updateUser({ password: f.get('a') })
+    if (error) return toast(error.message)
+    toast('Mot de passe changé ✅'); fini()
+  }
+  return (
+    <form className="box" onSubmit={submit}>
+      <h2>Nouveau mot de passe</h2>
+      <input name="a" type="password" minLength={6} placeholder="Nouveau mot de passe (6 caractères min.)" required />
+      <input name="b" type="password" minLength={6} placeholder="Répétez le mot de passe" required />
+      <button className="btn y">Enregistrer</button>
+    </form>
+  )
+}
+
+export function ReinitMotDePasse({ toast }) {
+  const submit = async e => {
+    e.preventDefault()
+    const f = new FormData(e.target)
+    const { error } = await sb.rpc('reinitialiser_mot_de_passe', { p_email: f.get('email'), p_mdp: f.get('mdp') })
+    if (error) return toast(error.message)
+    toast('Mot de passe changé ✅ Donnez-le à la personne.'); e.target.reset()
+  }
+  return (
+    <form className="box" onSubmit={submit}>
+      <b>Changer le mot de passe d’un compte</b>
+      <input name="email" type="email" placeholder="E-mail du compte" required />
+      <input name="mdp" type="text" minLength={6} placeholder="Nouveau mot de passe (6 caractères min.)" required />
+      <button className="btn">Changer le mot de passe</button>
+      <span className="small">Donnez le nouveau mot de passe à la personne : elle pourra ensuite se connecter avec.</span>
     </form>
   )
 }

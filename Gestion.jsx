@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { sb } from './supabase'
-import { fcfa, Courbe, Photo } from './ui.jsx'
+import { fcfa, Courbe, Photo, ReinitMotDePasse } from './ui.jsx'
 import { THEMES } from './themes.js'
 
 const STATUTS = ['en attente', 'confirmée', 'en livraison', 'livrée', 'annulée']
@@ -209,6 +209,7 @@ export default function Gestion({ ent, profil, cats, tick, toast, rafraichir, vo
           <button className="btn y">Ajouter</button>
           <span className="small">Si la personne n’a pas encore de compte, elle devra créer le sien avec cet e-mail dans l’application de gestion.</span>
         </form>
+        <ReinitMotDePasse toast={toast} />
         {users.map(u => (
           <div className="box row" key={u.id}><span>{u.nom || u.id.slice(0, 8)}</span>
             <select style={{ width: 'auto' }} value={u.role} onChange={e => maj('profiles', u.id, { role: e.target.value })}>{ROLES.map(r => <option key={r}>{r}</option>)}</select></div>))}

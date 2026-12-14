@@ -31,3 +31,7 @@ Une seule installation, plusieurs entreprises (librairie, gâteaux, restaurant..
 ## Application séparée par entreprise
 Quand « Installable comme application séparée » est activé (Réglages, ou Entreprises pour le super administrateur), l'installation depuis le lien client `?e=identifiant` crée une application avec le nom et le logo de l'entreprise.
 Test d'alerte application fermée : Alertes > « Tester l'alerte application fermée ».
+
+## Mot de passe oublié
+- Écran de connexion : « Mot de passe oublié ? » envoie un lien par e-mail (Supabase > Authentication > URL Configuration : ajouter https://VOTRE-SITE/admin.html dans Redirect URLs).
+- Sans e-mail : le super administrateur (onglet Entreprises) ou le propriétaire (Gestion > Équipe) change le mot de passe d'un compte.

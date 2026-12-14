@@ -290,6 +290,20 @@ IF auth.uid() IS NULL THEN RAISE EXCEPTION 'Connexion requise'; END IF;
 INSERT INTO public.notifications(destinataire_id, message) VALUES (auth.uid(), '🔔 Test d’alerte : si vous lisez ceci, tout fonctionne');
 END $$;
 
+CREATE OR REPLACE FUNCTION public.reinitialiser_mot_de_passe(p_email text, p_mdp text) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+v_user uuid;
+v_ent uuid;
+v_role text;
+BEGIN
+IF length(coalesce(p_mdp, '')) < 6 THEN RAISE EXCEPTION 'Mot de passe trop court (6 caractères minimum)'; END IF;
+SELECT u.id, p.entreprise_id, p.role INTO v_user, v_ent, v_role FROM auth.users u LEFT JOIN public.profiles p ON p.id = u.id WHERE lower(u.email) = lower(trim(p_email));
+IF v_user IS NULL THEN RAISE EXCEPTION 'Aucun compte avec cet e-mail'; END IF;
+IF v_role = 'superadmin' AND NOT public.est_super() THEN RAISE EXCEPTION 'Non autorisé'; END IF;
+IF NOT (public.est_super() OR (v_ent IS NOT NULL AND public.est_admin_de(v_ent))) THEN RAISE EXCEPTION 'Non autorisé'; END IF;
+UPDATE auth.users SET encrypted_password = extensions.crypt(p_mdp, extensions.gen_salt('bf')), updated_at = now() WHERE id = v_user;
+END $$;
+
 ALTER TABLE public.entreprises ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.invitations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
@@ -410,6 +424,9 @@ END IF;
 IF to_regprocedure('public.tester_alerte()') IS NOT NULL THEN
 GRANT EXECUTE ON FUNCTION public.tester_alerte() TO authenticated;
 END IF;
+IF to_regprocedure('public.reinitialiser_mot_de_passe(text,text)') IS NOT NULL THEN
+GRANT EXECUTE ON FUNCTION public.reinitialiser_mot_de_passe(text,text) TO authenticated;
+END IF;
 IF to_regprocedure('public.mon_role()') IS NOT NULL THEN
 GRANT EXECUTE ON FUNCTION public.mon_role() TO anon, authenticated;
 END IF;
@@ -451,6 +468,13 @@ DO $$
 BEGIN
 CREATE EXTENSION IF NOT EXISTS pg_cron WITH SCHEMA pg_catalog;
 PERFORM cron.schedule('rappel-traitement', '*/2 * * * *', 'SELECT public.rappeler_traitement()');
+EXCEPTION WHEN OTHERS THEN
+NULL;
+END $$;
+
+DO $$
+BEGIN
+CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
 EXCEPTION WHEN OTHERS THEN
 NULL;
 END $$;
