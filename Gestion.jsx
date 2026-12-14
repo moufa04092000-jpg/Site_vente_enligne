@@ -19,6 +19,7 @@ export default function Gestion({ ent, profil, cats, tick, toast, rafraichir, vo
   const [boutiques, setBoutiques] = useState([])
   const [pubs, setPubs] = useState([])
   const [rg, setRg] = useState({})
+  const [vue, setVue] = useState('cours')
   const [nc, setNc] = useState('')
   const [f, setF] = useState(VIDE)
   const [pf, setPf] = useState({ titre: '', texte: '', image_url: '', lien: '' })
@@ -86,6 +87,12 @@ export default function Gestion({ ent, profil, cats, tick, toast, rafraichir, vo
     if (!error) setRg({})
     fini('Réglages enregistrés ✅', error)
   }
+  const fin = c => ['livrée', 'annulée'].includes(c.statut)
+  const filtres = { cours: c => !fin(c) && !c.archive, terminees: c => fin(c) && !c.archive, archives: c => c.archive }
+  const archiverFinies = async () => { const { error } = await sb.from('commandes').update({ archive: true }).eq('entreprise_id', eid).in('statut', ['livrée', 'annulée']).eq('archive', false); fini('Commandes terminées masquées ✅', error) }
+  const viderArchives = async () => { if (!window.confirm('Supprimer définitivement toutes les archives ?')) return; const { error } = await sb.from('commandes').delete().eq('entreprise_id', eid).eq('archive', true); fini('Archives supprimées ✅', error) }
+  const supprimerCommande = c => { if (!window.confirm(`Supprimer la commande n° ${c.numero} ?${fin(c) ? '' : ' Le stock sera remis.'}`)) return; supprimer('commandes', c.id) }
+  const supprimerCat = c => { if (!window.confirm(`Supprimer le type « ${c.nom} » ? Les produits gardés restent sans type.`)) return; supprimer('categories', c.id) }
   const valides = cmds.filter(c => c.statut !== 'annulée')
   const jours = [...Array(14)].map((_, i) => { const d = new Date(); d.setDate(d.getDate() - 13 + i); return d.toISOString().slice(0, 10) })
   const data = jours.map(j => ({ j: j.slice(5), v: valides.filter(c => c.created_at.slice(0, 10) === j).reduce((a, c) => a + c.total, 0) }))
@@ -108,20 +115,33 @@ export default function Gestion({ ent, profil, cats, tick, toast, rafraichir, vo
         <div className="box"><b>Courbe des ventes</b><Courbe data={data} /></div>
         <div className="box"><b>Stock minimal atteint</b>{bas.length === 0 && <span className="small">Tout va bien.</span>}{bas.map(p => <span key={p.id}>{p.titre} ({catNom(p)}) : {p.stock} restant, minimum {p.seuil_alerte}</span>)}</div>
       </>)}
-      {onglet === 'commandes' && cmds.map(c => (
-        <div className="box nl" key={c.id}>
-          <div className="row"><b>n° {c.numero} · réf. {c.reference} · {c.nom_client}</b><span className="pr">{fcfa(c.total)}</span></div>
-          <span className="small">{c.telephone} · {c.mode === 'retrait' ? 'Retrait en boutique' : c.adresse} · {c.paiement} · {new Date(c.created_at).toLocaleString('fr-FR')}</span>
-          {c.lignes_commande.map(l => <span key={l.id}>{l.quantite} × {l.titre}{l.personnalisation ? ` — texte : « ${l.personnalisation} »` : ''}</span>)}
-          <div className="row">
-            <select value={c.statut} onChange={e => maj('commandes', c.id, { statut: e.target.value })}>{STATUTS.map(s => <option key={s}>{s}</option>)}</select>
-            <button className="btn o sm" onClick={() => voirRecu(c)}>Reçu</button>
-          </div>
-        </div>))}
+      {onglet === 'commandes' && (<>
+        <div className="chips" style={{ padding: 0 }}>
+          {[['cours', 'En cours'], ['terminees', 'Terminées'], ['archives', 'Archives']].map(([k, l]) => <button key={k} className={'chip' + (vue === k ? ' on' : '')} onClick={() => setVue(k)}>{l} ({cmds.filter(filtres[k]).length})</button>)}
+        </div>
+        {vue === 'terminees' && cmds.filter(filtres.terminees).length > 0 && <button className="btn o" onClick={archiverFinies}>🗄️ Masquer toutes les commandes terminées</button>}
+        {vue === 'archives' && cmds.filter(filtres.archives).length > 0 && <button className="btn o" onClick={viderArchives}>🗑️ Supprimer toutes les archives</button>}
+        {cmds.filter(filtres[vue]).length === 0 && <div className="box">Aucune commande ici.</div>}
+        {cmds.filter(filtres[vue]).map(c => (
+          <div className="box nl" key={c.id}>
+            <div className="row"><b>n° {c.numero} · réf. {c.reference} · {c.nom_client}</b><span className="pr">{fcfa(c.total)}</span></div>
+            <span className="small">{c.telephone} · {c.mode === 'retrait' ? 'Retrait en boutique' : c.adresse} · {c.paiement} · {new Date(c.created_at).toLocaleString('fr-FR')}</span>
+            {c.lignes_commande.map(l => <span key={l.id}>{l.quantite} × {l.titre}{l.personnalisation ? ` — texte : « ${l.personnalisation} »` : ''}</span>)}
+            <div className="row">
+              <select value={c.statut} onChange={e => maj('commandes', c.id, { statut: e.target.value })}>{STATUTS.map(s => <option key={s}>{s}</option>)}</select>
+              <button className="btn o sm" onClick={() => voirRecu(c)}>Reçu</button>
+            </div>
+            <div className="row">
+              {fin(c) && <button className="btn o sm" onClick={() => maj('commandes', c.id, { archive: !c.archive })}>{c.archive ? 'Remettre dans la liste' : '🗄️ Masquer (archiver)'}</button>}
+              <button className="btn o sm" onClick={() => supprimerCommande(c)}>🗑️ Supprimer</button>
+            </div>
+          </div>))}
+      </>)}
       {onglet === 'produits' && (<>
         <form className="box" onSubmit={ajouterCat}>
           <b>Types de produits</b>
-          <span className="small">{cats.map(c => c.nom).join(' · ')}</span>
+          <div className="chips" style={{ padding: 0, flexWrap: 'wrap' }}>{cats.map(c => <button type="button" key={c.id} className="chip" onClick={() => supprimerCat(c)}>{c.nom} ✕</button>)}</div>
+          <span className="small">Touchez un type pour le supprimer.</span>
           <div className="row"><input placeholder="Nouveau type" value={nc} onChange={e => setNc(e.target.value)} required /><button className="btn sm">Ajouter</button></div>
         </form>
         <form className="box" onSubmit={ajouter}>

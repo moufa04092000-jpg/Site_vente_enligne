@@ -8,6 +8,8 @@ import { Sheet, Auth, AideInstall, versCfg } from './ui.jsx'
 import Fond from './Fond.jsx'
 import Gestion from './Gestion.jsx'
 import Recu from './Recu.jsx'
+import GuideVideo from './GuideVideo.jsx'
+import { guideAdmin } from './guides.js'
 
 const NAV0 = { p: 'gestion', m: '' }
 const debloquerSon = () => {
@@ -32,12 +34,12 @@ const alerter = (msg, nom = config.nom) => {
 }
 
 function Entreprises({ liste, courant, toast, recharger, choisir }) {
-  const [f, setF] = useState({ nom: '', slug: '', type: 'librairie', email: '' })
+  const [f, setF] = useState({ nom: '', slug: '', type: '', email: '' })
   const creer = async e => {
     e.preventDefault()
     const { error } = await sb.rpc('creer_entreprise', { p_nom: f.nom, p_slug: f.slug || f.nom, p_type: f.type, p_email: f.email })
     if (error) return toast(error.message)
-    toast('Entreprise créée ✅'); setF({ nom: '', slug: '', type: 'librairie', email: '' }); recharger()
+    toast('Entreprise créée ✅'); setF({ nom: '', slug: '', type: '', email: '' }); recharger()
   }
   const lien = e => `${location.origin}/?e=${e.slug}`
   return (
@@ -46,7 +48,7 @@ function Entreprises({ liste, courant, toast, recharger, choisir }) {
         <b>Nouvelle entreprise</b>
         <input placeholder="Nom (ex. Pâtisserie Salma)" value={f.nom} onChange={e => setF({ ...f, nom: e.target.value })} required />
         <input placeholder="Identifiant du lien (ex. salma)" value={f.slug} onChange={e => setF({ ...f, slug: e.target.value })} />
-        <select value={f.type} onChange={e => setF({ ...f, type: e.target.value })}><option value="librairie">Librairie</option><option value="patisserie">Gâteaux et pâtisserie</option><option value="restaurant">Restaurant</option><option value="autre">Autre</option></select>
+        <select required value={f.type} onChange={e => setF({ ...f, type: e.target.value })}><option value="">Choisir le type d’entreprise…</option><option value="librairie">Librairie</option><option value="patisserie">Gâteaux et pâtisserie</option><option value="restaurant">Restaurant</option><option value="autre">Autre</option></select>
         <input type="email" placeholder="E-mail du propriétaire" value={f.email} onChange={e => setF({ ...f, email: e.target.value })} />
         <button className="btn y">Créer l’entreprise</button>
         <span className="small">Le propriétaire crée son compte avec cet e-mail dans l’application de gestion et devient administrateur de son entreprise.</span>
@@ -55,6 +57,7 @@ function Entreprises({ liste, courant, toast, recharger, choisir }) {
         <div className={'box' + (courant === e.id ? ' nl' : '')} key={e.id}>
           <div className="row"><b>{e.logo && <img className="lg" src={e.logo} alt="" />}{e.nom}</b><span className="small">{e.type} · {e.actif ? 'active' : 'suspendue'}</span></div>
           <span className="small">{lien(e)}</span>
+          <select value={e.type} onChange={async ev => { if (!window.confirm('Changer le type ? Les types de produits sans produit seront remplacés par ceux du nouveau modèle.')) return; const { error } = await sb.rpc('changer_type_entreprise', { p_entreprise: e.id, p_type: ev.target.value }); error ? toast(error.message) : (toast('Type mis à jour ✅'), recharger()) }}><option value="librairie">Librairie</option><option value="patisserie">Gâteaux et pâtisserie</option><option value="restaurant">Restaurant</option><option value="autre">Autre</option><option value="boutique">Autre (boutique)</option></select>
           <div className="row">
             <button className="btn sm" onClick={() => choisir(e.id)}>Gérer</button>
             <button className="btn o sm" onClick={() => navigator.clipboard?.writeText(lien(e)).then(() => toast('Lien copié ✅'))}>Copier le lien client</button>
@@ -83,6 +86,8 @@ export default function Admin() {
   const [installEvt, setInstallEvt] = useState(window.installEvt || null)
   const [alarme, setAlarme] = useState({ cmds: 0, stock: 0 })
   const [pause, setPause] = useState(0)
+  const [push, setPush] = useState(false)
+  const [, setTic] = useState(0)
 
   const super_ = profil?.role === 'superadmin'
   const go = n => { history.pushState(n, ''); setNav(n) }
@@ -151,6 +156,7 @@ export default function Admin() {
     await sb.from('notifications').update({ lue: true }).eq('destinataire_id', user.id).eq('lue', false)
     setNotifs(notifs.map(n => ({ ...n, lue: true })))
   }
+  const effacerLues = async () => { await sb.from('notifications').delete().eq('destinataire_id', user.id).eq('lue', true); setNotifs(notifs.filter(n => !n.lue)) }
   const installer = () => { if (installEvt) { installEvt.prompt(); setInstallEvt(null); window.installEvt = null } }
   const basculerVoix = () => { const v = !voix; setVoix(v); localStorage.setItem('voix', v ? '1' : '0'); if (v) parler('Voix activée') }
   const activerAlertes = async () => {
@@ -167,23 +173,35 @@ export default function Admin() {
         const abo = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(data.valeur) })
         const { error } = await sb.from('push_abonnements').upsert({ user_id: user.id, endpoint: abo.endpoint, abonnement: abo.toJSON() }, { onConflict: 'endpoint' })
         if (error) return toast(error.message)
-        toast('Alertes activées, même application fermée ✅')
+        setPush(true); toast('Alertes activées, même application fermée ✅')
       } else toast('Alertes activées quand l’application est ouverte.')
     } catch (e) { toast('Alertes actives dans l’application. Push indisponible : ' + (e.message || 'erreur')) }
   }
   const alarmeOn = alarme.cmds > 0 || alarme.stock > 0
+  useEffect(() => { navigator.serviceWorker?.ready.then(r => r.pushManager?.getSubscription()).then(a => setPush(!!a)).catch(() => {}) }, [perm])
+  const testerAlerte = () => { debloquerSon(); alerter('Test d’alerte', ent?.nom); setTic(x => x + 1); toast('Test lancé : vous devez entendre un bip et sentir une vibration. Sinon, montez le volume des médias.') }
+  const son = window.sonCtx?.state === 'running'
+  const carteAlertes = <div className="box"><b>Centre d’alertes</b>
+    <span>{perm === 'granted' ? '✅' : '⚠️'} Notifications du téléphone : {perm === 'granted' ? 'autorisées' : perm === 'denied' ? 'bloquées (Chrome > ⋮ > Paramètres > Paramètres du site > Notifications)' : 'pas encore autorisées'}</span>
+    <span>{son ? '✅ Son prêt' : '⚠️ Son non débloqué : touchez « Activer »'}</span>
+    <span>{'vibrate' in navigator ? '✅ Vibration disponible' : '⚠️ Vibration non disponible sur ce téléphone'}</span>
+    <span>{push ? '✅ Alertes application fermée : actives' : '⚠️ Alertes application fermée : non activées'}</span>
+    <button className="btn y" onClick={activerAlertes}>🔔 Activer les alertes</button>
+    <button className="btn o" onClick={testerAlerte}>🔊 Tester le son et la vibration</button>
+  </div>
 
   const page = () => {
     if (!pret || (user && !profil)) return <div className="pan"><div className="box">Chargement…</div></div>
     if (!user) return <div className="pan"><h2>Espace gestion</h2><Auth toast={toast} done={() => {}} /></div>
     if (!gere) return <div className="pan"><div className="box"><b>Compte en attente</b><span>Demandez à votre administrateur de vous ajouter à l’équipe avec l’e-mail de ce compte, puis reconnectez-vous.</span><button className="btn o" onClick={() => sb.auth.signOut()}>Se déconnecter</button></div></div>
     if (nav.p === 'entreprises' && super_) return <Entreprises liste={liste} courant={entId} toast={toast} recharger={() => { chargerListe(); charger() }} choisir={choisir} />
-    if (nav.p === 'alertes') return <div className="pan"><div className="row"><h2>Alertes</h2><button className="btn o sm" onClick={toutLu}>Tout marquer lu</button></div>{notifs.length === 0 ? <div className="box">Aucune alerte pour le moment.</div> : notifs.map(n => <div key={n.id} className={'box' + (n.lue ? '' : ' nl')}><span>{n.message}</span><span className="small">{new Date(n.created_at).toLocaleString('fr-FR')}</span></div>)}</div>
+    if (nav.p === 'guide') return <div className="pan"><h2>Guide en vidéo</h2><GuideVideo etapes={guideAdmin(super_)} /></div>
+    if (nav.p === 'alertes') return <div className="pan">{carteAlertes}<div className="row"><h2>Alertes</h2><span className="row" style={{ gap: 6 }}><button className="btn o sm" onClick={toutLu}>Tout marquer lu</button><button className="btn o sm" onClick={effacerLues}>🗑️ Effacer les lues</button></span></div>{notifs.length === 0 ? <div className="box">Aucune alerte pour le moment.</div> : notifs.map(n => <div key={n.id} className={'box' + (n.lue ? '' : ' nl')}><span>{n.message}</span><span className="small">{new Date(n.created_at).toLocaleString('fr-FR')}</span></div>)}</div>
     if (nav.p === 'themes') return <div className="pan"><h2>Thèmes de cette application</h2><div className="themes">{THEMES.map(t => <button key={t.id} className={'sw' + (theme === t.id ? ' on' : '')} onClick={() => setTheme(appliquer(t.id))}><i style={{ background: t.i }} /><i style={{ background: t.o }} /><i style={{ background: t.bg, border: '1px solid #8884' }} />{t.nom}</button>)}</div><span className="small">Le thème vu par les clients se change dans Gestion, Réglages.</span></div>
     if (nav.p === 'plus') return <div className="pan"><h2>Plus</h2>
       <div className="box"><b>{profil.nom || user.email}</b><span className="small">{profil.role}{ent ? ' · ' + ent.nom : ''}</span></div>
-      <button className="btn y" onClick={activerAlertes}>🔔 Activer les alertes (son et vibration)</button>
-      <button className="btn o" onClick={() => { debloquerSon(); alerter('Test d’alerte'); toast('Test d’alerte') }}>🔊 Tester l’alerte</button>
+      <button className="btn y" onClick={() => go({ p: 'alertes', m: '' })}>🔔 Centre d’alertes (activer et tester)</button>
+      <button className="btn o" onClick={() => go({ p: 'guide', m: '' })}>🎬 Guide en vidéo</button>
       <button className="btn o" onClick={() => { const v = localStorage.getItem('alarme') === '0' ? '1' : '0'; localStorage.setItem('alarme', v); toast(v === '1' ? 'Alarme répétée activée' : 'Alarme répétée désactivée') }}>🚨 Activer ou couper l’alarme répétée</button>
       <button className="btn o" onClick={() => go({ p: 'themes', m: '' })}>🎨 Thèmes de cette application</button>
       <button className="btn o" onClick={basculerVoix}>{voix ? '🔇 Désactiver' : '🔔 Activer'} la lecture vocale des alertes</button>

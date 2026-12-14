@@ -22,3 +22,8 @@ Une seule installation, plusieurs entreprises (librairie, gâteaux, restaurant..
 - Lien client d'une entreprise : https://VOTRE-SITE/?e=identifiant
 - Le propriétaire crée son compte dans /admin.html avec l'e-mail indiqué : il devient administrateur de son entreprise et règle tout dans Gestion, Réglages.
 - Alarme : sonne et vibre toutes les 10 secondes tant qu'une commande est en attente ou qu'un produit est au stock minimal (application ouverte). Rappels push toutes les 2 minutes si la fonction `push` est installée.
+
+## Types d'entreprise, archives, guide
+- Chaque entreprise a un type (librairie, gâteaux, restaurant, autre) : icônes, exemples vocaux et types de produits adaptés. Le super administrateur peut changer le type dans l'onglet Entreprises.
+- Commandes : En cours, Terminées, Archives. Masquer (archiver) ou supprimer une commande. Une commande annulée ou supprimée remet le stock.
+- Guide en vidéo : doigt animé qui montre quoi toucher, pour les clients et pour la gestion.

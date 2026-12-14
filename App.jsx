@@ -8,13 +8,16 @@ import { fcfa, Sheet, AideInstall, versCfg } from './ui.jsx'
 import Fond from './Fond.jsx'
 import Pubs from './Pubs.jsx'
 import Recu from './Recu.jsx'
+import GuideVideo from './GuideVideo.jsx'
+import { guideClient } from './guides.js'
+import { modele } from './modeles.js'
 import { THEMES } from './themes.js'
 
 const PAIEMENTS = ['À la livraison', 'Airtel Money', 'Moov Money', 'Mynita', 'Orange Money']
 const ETAPES = ['en attente', 'confirmée', 'en livraison', 'livrée']
 const ITEMS = [['accueil', '🏠', 'Accueil'], ['panier', '🛒', 'Panier'], ['suivi', '🚚', 'Ma commande']]
 const GUIDE = [
-  'Pour chercher un produit, écrivez son nom dans la barre de recherche, ou touchez le micro et dites par exemple : deux produits et un autre.',
+  'Pour chercher un produit, écrivez son nom dans la barre de recherche, ou touchez le micro et dites par exemple : {mod.exemple}.',
   'Touchez Ajouter, puis ouvrez le panier en bas de l’écran.',
   'Pas besoin de compte : écrivez seulement votre nom et votre numéro de téléphone, puis choisissez la livraison ou le retrait, et votre paiement.',
   'Après la commande, votre reçu s’affiche avec une référence. Enregistrez-le en image ou envoyez-le à la boutique sur WhatsApp.',
@@ -94,6 +97,7 @@ export default function App() {
   const [pay, setPay] = useState(PAIEMENTS[0])
   const [ent, setEnt] = useState(null)
   const [entreprises, setEntreprises] = useState(null)
+  const mod = modele(ent?.type)
   const [nav, setNav] = useState(NAV0)
   const [toasts, setToasts] = useState([])
   const [recu, setRecu] = useState(null)
@@ -175,7 +179,7 @@ export default function App() {
     ecouter(texte => {
       if (/panier|valider/i.test(texte)) return ouvrir('panier')
       const r = analyser(texte, produits.filter(p => p.stock > 0))
-      if (!r.length) return dire('Je n’ai pas compris. Dites par exemple : deux cahiers.', true)
+      if (!r.length) return dire('Je n’ai pas compris. Dites par exemple : ' + mod.exemple + '.', true)
       r.forEach(({ p, q }) => ajout(p, q))
       dire('Ajouté : ' + r.map(x => x.q + ' ' + x.p.titre).join(', '), true)
     }, () => setEcoute(false))
@@ -204,6 +208,7 @@ export default function App() {
     if (data.entreprise_id !== ent.id) return toast('Cette commande appartient à une autre boutique.')
     memoriser(data.reference, f.get('tel'), ent.id); setSuivi(s => [data, ...s.filter(x => x.id !== data.id)])
   }
+  const masquer = c => { localStorage.setItem('cmds', JSON.stringify((lire('cmds') || []).filter(x => x.reference !== c.reference))); setSuivi(s => s.filter(x => x.id !== c.id)) }
   const voirRecu = c => { setRecu(c); ouvrir('recu') }
   const installer = () => { if (installEvt) { installEvt.prompt(); setInstallEvt(null); window.installEvt = null } }
   const localiser = () => {
@@ -225,7 +230,7 @@ export default function App() {
           <div className="row"><b>Réf. {c.reference}</b><span className="pr">{fcfa(c.total)}</span></div>
           <span className="small">{new Date(c.created_at).toLocaleString('fr-FR')} · {c.mode === 'retrait' ? 'Retrait en boutique' : 'Livraison'} · {c.paiement}</span>
           {c.statut === 'annulée' ? <b>Commande annulée</b> : <><div className="steps">{ETAPES.map((s, i) => <i key={s} className={i <= ETAPES.indexOf(c.statut) ? 'on' : ''} />)}</div><span><b>{c.statut}</b></span></>}
-          <button className="btn o sm" onClick={() => voirRecu(c)}>Voir le reçu</button>
+          <div className="row"><button className="btn o sm" onClick={() => voirRecu(c)}>Voir le reçu</button><button className="btn o sm" onClick={() => masquer(c)}>🗄️ Masquer</button></div>
         </div>))}
     </div>
     if (nav.p === 'vocal') return <MessageVocal toast={toast} client={client} fini={fermer} ent={ent} />
@@ -246,7 +251,7 @@ export default function App() {
         {pos && <span className="small">Distance à vol d’oiseau depuis votre position.</span>}
       </div>
     }
-    if (nav.p === 'guide') return <div className="pan"><h2>Guide vocal</h2><button className="btn y" onClick={() => parler(GUIDE.join(' '))}>🔊 Tout écouter</button>{GUIDE.map((g, i) => <div className="box" key={i}><span>{g}</span><button className="btn o sm" onClick={() => parler(g)}>🔊 Écouter</button></div>)}</div>
+    if (nav.p === 'guide') return <div className="pan"><h2>Guide en vidéo</h2><GuideVideo etapes={guideClient(mod)} /></div>
     return (<>
       <motion.section className="hero" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}>
         <div className="stamp">{cfg.nom}<br />{cfg.ville}</div>
@@ -259,7 +264,7 @@ export default function App() {
         {ecoute && <p className="small" style={{ position: 'relative', color: '#fff' }}>Je vous écoute… dites par exemple : deux cahiers et un cachet.</p>}
       </motion.section>
       <Pubs pubs={pubs} />
-      <div className="tuiles">{[['🔍', 'Chercher', () => document.querySelector('.search')?.focus()], ['🎤', 'Commande vocale', micro], ['🚚', 'Suivre ma commande', () => go({ p: 'suivi', m: '' })], ['🛒', 'Mon panier', () => ouvrir('panier')], ['📚', 'Tout voir', () => { setCat(''); setQ('') }], ['🔊', 'Guide vocal', () => go({ p: 'guide', m: '' })], ['💬', 'WhatsApp', () => window.open('https://wa.me/' + cfg.whatsapp)], ['📤', 'Partager', () => window.open(partageApp)], ['🎙️', 'Message vocal', () => go({ p: 'vocal', m: '' })], ['📍', 'Boutiques proches', () => go({ p: 'boutiques', m: '' })], ...(cats.some(c => /cachet/i.test(c.nom)) ? [['🔏', 'Cachets', () => setCat(cats.find(c => /cachet/i.test(c.nom))?.id || '')]] : []), ['🏪', 'Changer de boutique', () => { localStorage.removeItem('entreprise'); location.href = '/?choix=1' }], ...(estInstallee ? [] : [['📲', 'Installer', () => ouvrir('installer')]])].map(([e, l, f], i) => (
+      <div className="tuiles">{[['🔍', 'Chercher', () => document.querySelector('.search')?.focus()], ['🎤', 'Commande vocale', micro], ['🚚', 'Suivre ma commande', () => go({ p: 'suivi', m: '' })], ['🛒', 'Mon panier', () => ouvrir('panier')], ['🛍️', 'Tout voir', () => { setCat(''); setQ('') }], ['🎬', 'Guide vidéo', () => go({ p: 'guide', m: '' })], ['💬', 'WhatsApp', () => window.open('https://wa.me/' + cfg.whatsapp)], ['📤', 'Partager', () => window.open(partageApp)], ['🎙️', 'Message vocal', () => go({ p: 'vocal', m: '' })], ['📍', 'Boutiques proches', () => go({ p: 'boutiques', m: '' })], ...(mod.raccourci && cats.some(c => mod.raccourci.test(c.nom)) ? [[mod.iconeRaccourci, cats.find(c => mod.raccourci.test(c.nom)).nom, () => setCat(cats.find(c => mod.raccourci.test(c.nom)).id)]] : []), ['🏪', 'Changer de boutique', () => { localStorage.removeItem('entreprise'); location.href = '/?choix=1' }], ...(estInstallee ? [] : [['📲', 'Installer', () => ouvrir('installer')]])].map(([e, l, f], i) => (
         <motion.button key={l} className="tuile" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * .04 }} whileTap={{ scale: .93 }} onClick={f}><i>{e}</i>{l}</motion.button>))}</div>
       <div className="chips">
         <button className={'chip' + (!cat ? ' on' : '')} onClick={() => setCat('')}>Tout</button>
@@ -269,7 +274,7 @@ export default function App() {
         {liste.length === 0 && <p className="box">Aucun produit pour le moment.</p>}
         {liste.map((p, i) => (
           <motion.div key={p.id} className="card" initial={{ opacity: 0, scale: .95 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: Math.min(i, 8) * .04 }}>
-            <div className="im" style={p.image_url ? { backgroundImage: `url(${p.image_url})` } : {}}>{!p.image_url && (p.personnalisable ? '🔏' : '✏️')}</div>
+            <div className="im" style={p.image_url ? { backgroundImage: `url(${p.image_url})` } : {}}>{!p.image_url && (p.personnalisable ? mod.perso : mod.icone)}</div>
             <div className="in"><span className="small">{cats.find(c => c.id === p.categorie_id)?.nom}</span><b>{p.titre}</b><span className="pr">{fcfa(p.prix)}</span>
               <span className="small">{p.stock > 0 ? `${p.stock} en stock` : 'Épuisé'}{p.personnalisable ? ' · texte au choix' : ''}</span>
               <motion.button whileTap={{ scale: .94 }} className="btn y sm" disabled={p.stock < 1} onClick={() => ajout(p)}>Ajouter</motion.button></div>
@@ -318,7 +323,7 @@ export default function App() {
           {lignes.map(p => <div key={p.id} className="box">
             <div className="row"><span>{p.titre}</span>
               <span className="row"><button type="button" className="ic" onClick={() => retire(p)}>−</button>{panier[p.id]}<button type="button" className="ic" onClick={() => ajout(p)}>+</button></span></div>
-            {p.personnalisable && <input placeholder="Texte à mettre sur le cachet" value={textes[p.id] || ''} onChange={e => setTextes({ ...textes, [p.id]: e.target.value })} required />}
+            {p.personnalisable && <input placeholder={mod.placeholderPerso} value={textes[p.id] || ''} onChange={e => setTextes({ ...textes, [p.id]: e.target.value })} required />}
           </div>)}
           <div className="row"><label><input type="radio" checked={mode === 'livraison'} onChange={() => setMode('livraison')} /> Livraison</label><label><input type="radio" checked={mode === 'retrait'} onChange={() => setMode('retrait')} /> Retrait en boutique</label></div>
           <input name="nom" placeholder="Votre nom" defaultValue={client?.nom || ''} required />

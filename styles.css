@@ -104,3 +104,13 @@ audio{width:100%}
 .alarme{background:#b91c1c;color:#fff;border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px;animation:lueur 1s ease-in-out infinite}
 @media print{body *{visibility:hidden}.recu,.recu *{visibility:visible}.recu{position:absolute;left:0;top:0;width:100%;border:0}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+.guide{display:flex;flex-direction:column;align-items:center;gap:10px}
+.tel{position:relative;width:220px;height:390px;border:6px solid #1c1c1c;border-radius:28px;background:var(--bg);overflow:hidden;box-shadow:0 12px 30px #0004}
+.ecran{position:absolute;inset:0}
+.bloc{position:absolute;border-radius:9px;background:var(--c);border:1px solid var(--l);font-size:10px;font-weight:600;display:flex;align-items:center;justify-content:center;text-align:center;padding:2px;overflow:hidden}
+.bloc.fort{background:var(--i);color:var(--x);border-color:var(--i)}
+.bloc.or{background:var(--o);color:var(--y);border-color:var(--o)}
+.doigt{position:absolute;font-size:34px;line-height:1;transform:translate(-30%,-8%);pointer-events:none;filter:drop-shadow(0 3px 3px #0006)}
+.anneau{position:absolute;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;border:3px solid var(--o);pointer-events:none}
+.legende{display:flex;flex-direction:column;gap:4px;text-align:center;max-width:330px}

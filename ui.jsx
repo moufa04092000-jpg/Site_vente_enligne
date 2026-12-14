@@ -100,4 +100,5 @@ export function AideInstall({ evt, installer }) {
   </>)
 }
 
-export const versCfg = (e, base) => ({ ...base, id: e.id, slug: e.slug, type: e.type, nom: e.nom, slogan: e.slogan || base.slogan, ville: e.ville || '', whatsapp: e.whatsapp || base.whatsapp, paiementNumero: e.paiement_numero || '', theme: e.theme || base.theme, logo: e.logo, frais_livraison: e.frais_livraison || 0 })
+import { modele } from './modeles.js'
+export const versCfg = (e, base) => ({ ...base, id: e.id, slug: e.slug, type: e.type, nom: e.nom, slogan: e.slogan || modele(e.type).slogan, ville: e.ville || '', whatsapp: e.whatsapp || base.whatsapp, paiementNumero: e.paiement_numero || '', theme: e.theme || base.theme, logo: e.logo, frais_livraison: e.frais_livraison || 0 })
