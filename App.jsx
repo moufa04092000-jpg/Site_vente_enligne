@@ -175,6 +175,7 @@ export default function App() {
   }, [nav.p, ent?.id])
 
   useEffect(() => { if (ent && ent.app_separee !== false) manifestePour(ent, THEMES.find(t => t.id === theme)?.i || '#0a8a5f') }, [ent?.id, ent?.nom, ent?.logo, ent?.app_separee, theme])
+  useEffect(() => { if (ent && new URLSearchParams(location.search).get('installer')) ouvrir('installer') }, [ent?.id])
   const nb = Object.values(panier).reduce((a, b) => a + b, 0)
   const lignes = produits.filter(p => panier[p.id])
   const sousTotal = lignes.reduce((a, p) => a + p.prix * panier[p.id], 0)
@@ -349,7 +350,7 @@ export default function App() {
           <button className="btn y">Valider la commande</button>
         </form>}
       </Sheet>}
-      {nav.m === 'installer' && <Sheet key="i" close={fermer}><AideInstall evt={installEvt} installer={installer} /></Sheet>}
+      {nav.m === 'installer' && <Sheet key="i" close={fermer}><AideInstall evt={installEvt} installer={installer} nom={cfg.nom} /></Sheet>}
       {nav.m === 'photo' && photoVue && <Sheet key="ph" close={fermer}><img src={photoVue} alt="" style={{ width: '100%', borderRadius: 12 }} /></Sheet>}
       {nav.m === 'recu' && recu && <Sheet key="r" close={fermer}><Recu c={recu} cfg={cfg} /></Sheet>}
     </AnimatePresence>

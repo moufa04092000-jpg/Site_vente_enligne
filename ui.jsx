@@ -130,9 +130,9 @@ export function Photo({ valeur, change, toast, dossier, label = 'Choisir une pho
   )
 }
 
-export function AideInstall({ evt, installer }) {
+export function AideInstall({ evt, installer, nom }) {
   return (<>
-    <h2>Installer l’application</h2>
+    <h2>Installer {nom || 'l’application'}</h2>
     {evt && <button className="btn y" onClick={installer}>📲 Installer maintenant</button>}
     <div className="box">
       <b>Sur Android (Chrome)</b>
