@@ -102,6 +102,7 @@ main{position:relative;z-index:1}
 audio{width:100%}
 .choix{flex-direction:row;align-items:center;text-align:left;cursor:pointer;width:100%;gap:12px}
 .alarme{background:#b91c1c;color:#fff;border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px;animation:lueur 1s ease-in-out infinite}
+textarea{padding:10px 12px;border-radius:10px;border:1px solid var(--l);width:100%;min-height:96px;background:var(--c);font:inherit;color:inherit}
 @media print{body *{visibility:hidden}.recu,.recu *{visibility:visible}.recu{position:absolute;left:0;top:0;width:100%;border:0}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 

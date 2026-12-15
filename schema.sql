@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS public.boutiques (id uuid PRIMARY KEY DEFAULT gen_ran
 CREATE TABLE IF NOT EXISTS public.messages_vocaux (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), nom text NOT NULL, telephone text NOT NULL, audio_path text NOT NULL, duree integer NOT NULL DEFAULT 0, lu boolean NOT NULL DEFAULT false, created_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS public.push_abonnements (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE, endpoint text NOT NULL UNIQUE, abonnement jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS public.secrets_serveur (cle text PRIMARY KEY, valeur text NOT NULL);
+CREATE TABLE IF NOT EXISTS public.modeles (type text PRIMARY KEY, nom text NOT NULL, icone text NOT NULL DEFAULT '🛍️', perso text NOT NULL DEFAULT '📝', exemple text NOT NULL DEFAULT 'deux produits', placeholder_perso text NOT NULL DEFAULT 'Précisions pour ce produit', slogan text NOT NULL DEFAULT 'Commandez en ligne, livré chez vous.', categories text NOT NULL DEFAULT 'Produits');
 CREATE TABLE IF NOT EXISTS public.notifications (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), destinataire_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE, message text NOT NULL, commande_id uuid REFERENCES public.commandes(id) ON DELETE CASCADE, lue boolean NOT NULL DEFAULT false, created_at timestamptz NOT NULL DEFAULT now());
 
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS telephone text;
@@ -78,6 +79,7 @@ END $$;
 
 CREATE OR REPLACE FUNCTION public.est_gestion_dossier(d text) RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
 BEGIN
+IF d = 'plateforme' THEN RETURN public.est_super(); END IF;
 RETURN public.est_gestion_de(d::uuid);
 EXCEPTION WHEN OTHERS THEN
 RETURN false;
@@ -118,9 +120,20 @@ INSERT INTO public.invitations(email, entreprise_id, role) VALUES (lower(trim(p_
 RETURN 'invité';
 END $$;
 
-CREATE OR REPLACE FUNCTION public.categories_modele(p_type text) RETURNS text[] LANGUAGE plpgsql IMMUTABLE AS $$
+CREATE OR REPLACE FUNCTION public.categories_modele(p_type text) RETURNS text[] LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+r text[];
 BEGIN
-RETURN CASE p_type WHEN 'librairie' THEN ARRAY['Cahiers et papeterie','Stylos et écriture','Cachets et tampons','Livres scolaires'] WHEN 'patisserie' THEN ARRAY['Gâteaux','Pâtisseries','Boissons'] WHEN 'restaurant' THEN ARRAY['Plats','Boissons','Desserts'] ELSE ARRAY['Produits'] END;
+SELECT array_agg(trim(t.x)) INTO r FROM public.modeles m, unnest(string_to_array(m.categories, '|')) AS t(x) WHERE m.type = p_type AND trim(t.x) <> '';
+RETURN coalesce(r, ARRAY['Produits']);
+END $$;
+
+CREATE OR REPLACE FUNCTION public.liste_paiements() RETURNS text[] LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+r text[];
+BEGIN
+SELECT array_agg(trim(t.x)) INTO r FROM public.parametres p, unnest(string_to_array(p.valeur, '|')) AS t(x) WHERE p.cle = 'paiements' AND trim(t.x) <> '';
+RETURN coalesce(r, ARRAY['À la livraison','Airtel Money','Moov Money','Mynita','Orange Money']);
 END $$;
 
 CREATE OR REPLACE FUNCTION public.creer_entreprise(p_nom text, p_slug text, p_type text, p_email text) RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
@@ -131,7 +144,7 @@ BEGIN
 IF NOT public.est_super() THEN RAISE EXCEPTION 'Réservé à l’administrateur général'; END IF;
 v_slug := trim(both '-' from lower(regexp_replace(trim(coalesce(p_slug, '')), '[^a-zA-Z0-9]+', '-', 'g')));
 IF coalesce(trim(p_nom), '') = '' OR v_slug = '' THEN RAISE EXCEPTION 'Nom et identifiant requis'; END IF;
-INSERT INTO public.entreprises(nom, slug, type) VALUES (trim(p_nom), v_slug, coalesce(nullif(trim(p_type), ''), 'boutique')) RETURNING id INTO v_id;
+INSERT INTO public.entreprises(nom, slug, type, theme, frais_livraison) VALUES (trim(p_nom), v_slug, coalesce(nullif(trim(p_type), ''), 'autre'), coalesce((SELECT valeur FROM public.parametres WHERE cle = 'defaut_theme'), 'pharma'), coalesce((SELECT valeur::integer FROM public.parametres WHERE cle = 'defaut_frais'), 0)) RETURNING id INTO v_id;
 INSERT INTO public.categories(nom, entreprise_id) SELECT unnest(public.categories_modele(p_type)), v_id ON CONFLICT (entreprise_id, nom) DO NOTHING;
 IF coalesce(trim(p_email), '') <> '' THEN PERFORM public.affecter_utilisateur(p_email, v_id, 'admin'); END IF;
 RETURN v_id;
@@ -171,7 +184,7 @@ IF length(regexp_replace(coalesce(p_tel, ''), '\D', '', 'g')) < 8 THEN RAISE EXC
 IF jsonb_typeof(p_lignes) <> 'array' OR jsonb_array_length(p_lignes) = 0 THEN RAISE EXCEPTION 'Panier vide'; END IF;
 IF jsonb_array_length(p_lignes) > 30 THEN RAISE EXCEPTION 'Panier trop grand'; END IF;
 IF p_mode NOT IN ('livraison','retrait') THEN RAISE EXCEPTION 'Mode de livraison invalide'; END IF;
-IF p_paiement NOT IN ('À la livraison','Airtel Money','Moov Money','Mynita','Orange Money') THEN RAISE EXCEPTION 'Mode de paiement invalide'; END IF;
+IF NOT (p_paiement = ANY(public.liste_paiements())) THEN RAISE EXCEPTION 'Mode de paiement invalide'; END IF;
 IF p_mode = 'livraison' AND coalesce(p_adresse, '') = '' THEN RAISE EXCEPTION 'Adresse de livraison requise'; END IF;
 IF p_mode = 'livraison' THEN SELECT frais_livraison INTO v_frais FROM public.entreprises WHERE id = p_entreprise; END IF;
 LOOP
@@ -317,6 +330,7 @@ ALTER TABLE public.boutiques ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.messages_vocaux ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.push_abonnements ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.secrets_serveur ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.modeles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.notifications ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS entreprises_lecture ON public.entreprises;
@@ -373,6 +387,10 @@ DROP POLICY IF EXISTS vocaux_suppr ON public.messages_vocaux;
 CREATE POLICY vocaux_suppr ON public.messages_vocaux FOR DELETE TO authenticated USING (public.est_gestion_de(entreprise_id));
 DROP POLICY IF EXISTS push_perso ON public.push_abonnements;
 CREATE POLICY push_perso ON public.push_abonnements FOR ALL TO authenticated USING (user_id = auth.uid()) WITH CHECK (user_id = auth.uid());
+DROP POLICY IF EXISTS modeles_lecture ON public.modeles;
+CREATE POLICY modeles_lecture ON public.modeles FOR SELECT TO anon, authenticated USING (true);
+DROP POLICY IF EXISTS modeles_gestion ON public.modeles;
+CREATE POLICY modeles_gestion ON public.modeles FOR ALL TO authenticated USING (public.est_super()) WITH CHECK (public.est_super());
 DROP POLICY IF EXISTS notifs_lecture ON public.notifications;
 CREATE POLICY notifs_lecture ON public.notifications FOR SELECT TO authenticated USING (destinataire_id = auth.uid());
 DROP POLICY IF EXISTS notifs_modif ON public.notifications;
@@ -399,6 +417,8 @@ GRANT SELECT ON public.entreprises, public.categories, public.produits, public.p
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.entreprises, public.categories, public.produits, public.publicites, public.boutiques, public.push_abonnements TO authenticated;
 GRANT SELECT ON public.parametres, public.lignes_commande TO authenticated;
 GRANT INSERT, UPDATE ON public.parametres TO authenticated;
+GRANT SELECT ON public.modeles TO anon;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.modeles TO authenticated;
 GRANT SELECT, UPDATE ON public.profiles, public.commandes, public.notifications TO authenticated;
 GRANT DELETE ON public.commandes, public.notifications TO authenticated;
 GRANT INSERT ON public.messages_vocaux TO anon, authenticated;
@@ -497,3 +517,4 @@ UPDATE public.profiles SET entreprise_id = (SELECT id FROM public.entreprises WH
 INSERT INTO public.categories(nom, entreprise_id) SELECT v.nom, e.id FROM (VALUES ('Cahiers et papeterie'), ('Stylos et écriture'), ('Cachets et tampons'), ('Livres scolaires'), ('Fournitures de bureau')) AS v(nom) CROSS JOIN (SELECT id FROM public.entreprises WHERE slug = 'librairie') e ON CONFLICT (entreprise_id, nom) DO NOTHING;
 INSERT INTO public.produits(titre, prix, stock, categorie_id, personnalisable, entreprise_id) SELECT v.titre, v.prix, v.stock, c.id, v.perso, c.entreprise_id FROM (VALUES ('Cahier 96 pages', 300, 100, 'Cahiers et papeterie', false), ('Stylo à bille bleu', 100, 200, 'Stylos et écriture', false), ('Boîte de 12 stylos', 1000, 40, 'Stylos et écriture', false), ('Cachet personnalisé (texte au choix)', 3500, 50, 'Cachets et tampons', true), ('Cachet dateur', 2500, 30, 'Cachets et tampons', false), ('Encre pour tampon', 800, 40, 'Cachets et tampons', false), ('Règle 30 cm', 200, 80, 'Fournitures de bureau', false)) AS v(titre, prix, stock, cat, perso) JOIN public.categories c ON c.nom = v.cat AND c.entreprise_id = (SELECT id FROM public.entreprises WHERE slug = 'librairie') ON CONFLICT (entreprise_id, titre) DO NOTHING;
 INSERT INTO public.publicites(titre, texte, entreprise_id) SELECT 'Cachets personnalisés', 'Votre cachet prêt vite. Commandez dès maintenant !', id FROM public.entreprises WHERE slug = 'librairie' AND NOT EXISTS (SELECT 1 FROM public.publicites);
+INSERT INTO public.modeles(type, nom, icone, perso, exemple, placeholder_perso, slogan, categories) VALUES ('librairie', 'Librairie', '✏️', '🔏', 'deux cahiers et un cachet', 'Texte à mettre sur le cachet', 'Cahiers, stylos, cachets et livres, livrés chez vous.', 'Cahiers et papeterie|Stylos et écriture|Cachets et tampons|Livres scolaires'), ('patisserie', 'Gâteaux et pâtisserie', '🎂', '🎂', 'deux gâteaux au chocolat et un jus', 'Message à écrire sur le gâteau (ex. Joyeux anniversaire)', 'Gâteaux et pâtisseries frais, livrés chez vous.', 'Gâteaux|Pâtisseries|Boissons'), ('restaurant', 'Restaurant', '🍽️', '📝', 'deux riz au poulet et un jus', 'Précisions (ex. sans piment)', 'Vos plats préférés, livrés chez vous.', 'Plats|Boissons|Desserts'), ('pharmacie', 'Pharmacie', '💊', '📝', 'deux boîtes de paracétamol', 'Précisions (ex. dosage, ordonnance)', 'Vos médicaments, livrés chez vous.', 'Médicaments|Hygiène et soins|Bébé et maternité|Matériel médical'), ('autre', 'Autre', '🛍️', '📝', 'deux produits', 'Précisions pour ce produit', 'Commandez en ligne, livré chez vous.', 'Produits') ON CONFLICT (type) DO NOTHING;

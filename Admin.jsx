@@ -11,6 +11,8 @@ import Recu from './Recu.jsx'
 import GuideVideo from './GuideVideo.jsx'
 import { guideAdmin } from './guides.js'
 import { manifestePour } from './manifeste.js'
+import Plateforme from './Plateforme.jsx'
+import { chargerModeles, listeModeles } from './modeles.js'
 
 const NAV0 = { p: 'gestion', m: '' }
 const debloquerSon = () => {
@@ -36,6 +38,7 @@ const alerter = (msg, nom = config.nom) => {
 
 function Entreprises({ liste, courant, toast, recharger, choisir }) {
   const [f, setF] = useState({ nom: '', slug: '', type: '', email: '' })
+  const types = Object.entries(listeModeles())
   const creer = async e => {
     e.preventDefault()
     const { error } = await sb.rpc('creer_entreprise', { p_nom: f.nom, p_slug: f.slug || f.nom, p_type: f.type, p_email: f.email })
@@ -49,7 +52,7 @@ function Entreprises({ liste, courant, toast, recharger, choisir }) {
         <b>Nouvelle entreprise</b>
         <input placeholder="Nom (ex. Pâtisserie Salma)" value={f.nom} onChange={e => setF({ ...f, nom: e.target.value })} required />
         <input placeholder="Identifiant du lien (ex. salma)" value={f.slug} onChange={e => setF({ ...f, slug: e.target.value })} />
-        <select required value={f.type} onChange={e => setF({ ...f, type: e.target.value })}><option value="">Choisir le type d’entreprise…</option><option value="librairie">Librairie</option><option value="patisserie">Gâteaux et pâtisserie</option><option value="restaurant">Restaurant</option><option value="autre">Autre</option></select>
+        <select required value={f.type} onChange={e => setF({ ...f, type: e.target.value })}><option value="">Choisir le type d’entreprise…</option>{types.map(([k, v]) => <option key={k} value={k}>{v.nom || k}</option>)}</select>
         <input type="email" placeholder="E-mail du propriétaire" value={f.email} onChange={e => setF({ ...f, email: e.target.value })} />
         <button className="btn y">Créer l’entreprise</button>
         <span className="small">Le propriétaire crée son compte avec cet e-mail dans l’application de gestion et devient administrateur de son entreprise.</span>
@@ -59,12 +62,12 @@ function Entreprises({ liste, courant, toast, recharger, choisir }) {
         <div className={'box' + (courant === e.id ? ' nl' : '')} key={e.id}>
           <div className="row"><b>{e.logo && <img className="lg" src={e.logo} alt="" />}{e.nom}</b><span className="small">{e.type} · {e.actif ? 'active' : 'suspendue'}</span></div>
           <span className="small">{lien(e)}</span>
-          <select value={e.type} onChange={async ev => { if (!window.confirm('Changer le type ? Les types de produits sans produit seront remplacés par ceux du nouveau modèle.')) return; const { error } = await sb.rpc('changer_type_entreprise', { p_entreprise: e.id, p_type: ev.target.value }); error ? toast(error.message) : (toast('Type mis à jour ✅'), recharger()) }}><option value="librairie">Librairie</option><option value="patisserie">Gâteaux et pâtisserie</option><option value="restaurant">Restaurant</option><option value="autre">Autre</option><option value="boutique">Autre (boutique)</option></select>
+          <select value={types.some(([k]) => k === e.type) ? e.type : 'autre'} onChange={async ev => { if (!window.confirm('Changer le type ? Les types de produits sans produit seront remplacés par ceux du nouveau modèle.')) return; const { error } = await sb.rpc('changer_type_entreprise', { p_entreprise: e.id, p_type: ev.target.value }); error ? toast(error.message) : (toast('Type mis à jour ✅'), recharger()) }}>{types.map(([k, v]) => <option key={k} value={k}>{v.nom || k}</option>)}</select>
           <div className="row">
             <button className="btn sm" onClick={() => choisir(e.id)}>Gérer</button>
             <button className="btn o sm" onClick={() => navigator.clipboard?.writeText(lien(e)).then(() => toast('Lien copié ✅'))}>Copier le lien client</button>
             <button className="btn o sm" onClick={async () => { await sb.from('entreprises').update({ actif: !e.actif }).eq('id', e.id); recharger() }}>{e.actif ? 'Suspendre' : 'Réactiver'}</button>
-            <button className="btn o sm" onClick={async () => { await sb.from('entreprises').update({ app_separee: !e.app_separee }).eq('id', e.id); recharger() }}>{e.app_separee ? '📲 App séparée : oui' : '📲 App séparée : non'}</button>
+            <button className="btn o sm" onClick={async () => { const on = e.app_separee !== false; const { error } = await sb.from('entreprises').update({ app_separee: !on }).eq('id', e.id); if (error) return toast('Lancez d’abord sql_9_mise_a_jour.sql dans Supabase. (' + error.message + ')'); recharger() }}>{e.app_separee !== false ? '📲 App séparée : oui' : '📲 App séparée : non'}</button>
           </div>
         </div>))}
     </div>
@@ -135,6 +138,7 @@ export default function Admin() {
     return () => { sb.removeChannel(ch) }
   }, [user])
   useEffect(() => { if (super_) chargerListe() }, [profil?.role])
+  useEffect(() => { chargerModeles(sb).then(() => setTic(x => x + 1)) }, [])
   useEffect(() => { charger(); verifier() }, [idActif])
   useEffect(() => { if (ent && !super_ && ent.app_separee !== false) manifestePour(ent, '#141414', true) }, [ent?.id, ent?.nom, ent?.logo, ent?.app_separee, super_])
   useEffect(() => {
@@ -155,7 +159,7 @@ export default function Admin() {
   const gere = ['admin', 'gestionnaire', 'superadmin'].includes(profil?.role)
   const nonLues = notifs.filter(n => !n.lue).length
   const scene = THEMES.find(t => t.id === theme)?.scene
-  const items = [['gestion', '📊', 'Gestion'], ...(super_ ? [['entreprises', '🏢', 'Entreprises']] : []), ['alertes', '🔔', 'Alertes'], ['plus', '☰', 'Plus']]
+  const items = [['gestion', '📊', 'Gestion'], ...(super_ ? [['entreprises', '🏢', 'Entreprises'], ['plateforme', '⚙️', 'Plateforme']] : []), ['alertes', '🔔', 'Alertes'], ['plus', '☰', 'Plus']]
   const choisir = id => { localStorage.setItem('ent_admin', id); setEntId(id); go({ p: 'gestion', m: '' }) }
   const toutLu = async () => {
     await sb.from('notifications').update({ lue: true }).eq('destinataire_id', user.id).eq('lue', false)
@@ -202,6 +206,7 @@ export default function Admin() {
     if (!pret || (user && !profil)) return <div className="pan"><div className="box">Chargement…</div></div>
     if (!user) return <div className="pan"><h2>Espace gestion</h2><Auth toast={toast} done={() => {}} /></div>
     if (!gere) return <div className="pan"><div className="box"><b>Compte en attente</b><span>Demandez à votre administrateur de vous ajouter à l’équipe avec l’e-mail de ce compte, puis reconnectez-vous.</span><button className="btn o" onClick={() => sb.auth.signOut()}>Se déconnecter</button></div></div>
+    if (nav.p === 'plateforme' && super_) return <Plateforme toast={toast} entreprises={liste} />
     if (nav.p === 'entreprises' && super_) return <Entreprises liste={liste} courant={entId} toast={toast} recharger={() => { chargerListe(); charger() }} choisir={choisir} />
     if (nav.p === 'guide') return <div className="pan"><h2>Guide en vidéo</h2><GuideVideo etapes={guideAdmin(super_)} /></div>
     if (nav.p === 'alertes') return <div className="pan">{carteAlertes}<div className="row"><h2>Alertes</h2><span className="row" style={{ gap: 6 }}><button className="btn o sm" onClick={toutLu}>Tout marquer lu</button><button className="btn o sm" onClick={effacerLues}>🗑️ Effacer les lues</button></span></div>{notifs.length === 0 ? <div className="box">Aucune alerte pour le moment.</div> : notifs.map(n => <div key={n.id} className={'box' + (n.lue ? '' : ' nl')}><span>{n.message}</span><span className="small">{new Date(n.created_at).toLocaleString('fr-FR')}</span></div>)}</div>

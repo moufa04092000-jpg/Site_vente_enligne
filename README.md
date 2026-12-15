@@ -35,3 +35,6 @@ Test d'alerte application fermée : Alertes > « Tester l'alerte application fer
 ## Mot de passe oublié
 - Écran de connexion : « Mot de passe oublié ? » envoie un lien par e-mail (Supabase > Authentication > URL Configuration : ajouter https://VOTRE-SITE/admin.html dans Redirect URLs).
 - Sans e-mail : le super administrateur (onglet Entreprises) ou le propriétaire (Gestion > Équipe) change le mot de passe d'un compte.
+
+## Paramètres de la plateforme (super administrateur)
+Application de gestion > Plateforme : nom, message d'accueil et logo de la plateforme, moyens de paiement, valeurs de départ des nouvelles entreprises, et types d'entreprise (librairie, gâteaux, restaurant, pharmacie, ou nouveaux types) avec leurs icônes, textes et types de produits de départ.

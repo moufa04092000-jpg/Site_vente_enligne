@@ -10,7 +10,7 @@ import Pubs from './Pubs.jsx'
 import Recu from './Recu.jsx'
 import GuideVideo from './GuideVideo.jsx'
 import { guideClient } from './guides.js'
-import { modele } from './modeles.js'
+import { modele, chargerModeles } from './modeles.js'
 import { manifestePour } from './manifeste.js'
 import { THEMES } from './themes.js'
 
@@ -95,11 +95,15 @@ export default function App() {
   const [panier, setPanier] = useState({})
   const [textes, setTextes] = useState({})
   const [mode, setMode] = useState('livraison')
-  const [pay, setPay] = useState(PAIEMENTS[0])
+  const [payChoisi, setPay] = useState('')
   const [ent, setEnt] = useState(null)
   const [entreprises, setEntreprises] = useState(null)
   const mod = modele(ent?.type)
   const [photoVue, setPhotoVue] = useState(null)
+  const [plat, setPlat] = useState({})
+  const [, setTic] = useState(0)
+  const paiements = plat.paiements ? plat.paiements.split('|').map(x => x.trim()).filter(Boolean) : PAIEMENTS
+  const pay = payChoisi || paiements[0]
   const [nav, setNav] = useState(NAV0)
   const [toasts, setToasts] = useState([])
   const [recu, setRecu] = useState(null)
@@ -148,6 +152,10 @@ export default function App() {
     const p = new URLSearchParams(location.search)
     const slug = p.get('choix') ? null : (p.get('e') || localStorage.getItem('entreprise'))
     ;(async () => {
+      const pr = await sb.from('parametres').select('*')
+      const gm = Object.fromEntries((pr.data || []).map(x => [x.cle, x.valeur]))
+      setPlat({ nom: gm.plateforme_nom, slogan: gm.plateforme_slogan, logo: gm.plateforme_logo, paiements: gm.paiements })
+      await chargerModeles(sb); setTic(x => x + 1)
       if (slug) { const { data } = await sb.from('entreprises').select('*').eq('slug', slug).eq('actif', true).maybeSingle(); if (data) return choisir(data, false) }
       const { data } = await sb.from('entreprises').select('*').eq('actif', true).order('nom')
       if ((data || []).length === 1) return choisir(data[0])
@@ -267,7 +275,7 @@ export default function App() {
         {ecoute && <p className="small" style={{ position: 'relative', color: '#fff' }}>Je vous écoute… dites par exemple : deux cahiers et un cachet.</p>}
       </motion.section>
       <Pubs pubs={pubs} />
-      <div className="tuiles">{[['🔍', 'Chercher', () => document.querySelector('.search')?.focus()], ['🎤', 'Commande vocale', micro], ['🚚', 'Suivre ma commande', () => go({ p: 'suivi', m: '' })], ['🛒', 'Mon panier', () => ouvrir('panier')], ['🛍️', 'Tout voir', () => { setCat(''); setQ('') }], ['🎬', 'Guide vidéo', () => go({ p: 'guide', m: '' })], ['💬', 'WhatsApp', () => window.open('https://wa.me/' + cfg.whatsapp)], ['📤', 'Partager', () => window.open(partageApp)], ['🎙️', 'Message vocal', () => go({ p: 'vocal', m: '' })], ['📍', 'Boutiques proches', () => go({ p: 'boutiques', m: '' })], ...(mod.raccourci && cats.some(c => mod.raccourci.test(c.nom)) ? [[mod.iconeRaccourci, cats.find(c => mod.raccourci.test(c.nom)).nom, () => setCat(cats.find(c => mod.raccourci.test(c.nom)).id)]] : []), ['🏪', 'Changer de boutique', () => { localStorage.removeItem('entreprise'); location.href = '/?choix=1' }], ...(estInstallee ? [] : [['📲', 'Installer', () => ouvrir('installer')]])].map(([e, l, f], i) => (
+      <div className="tuiles">{[['🔍', 'Chercher', () => document.querySelector('.search')?.focus()], ['🎤', 'Commande vocale', micro], ['🚚', 'Suivre ma commande', () => go({ p: 'suivi', m: '' })], ['🛒', 'Mon panier', () => ouvrir('panier')], ['🛍️', 'Tout voir', () => { setCat(''); setQ('') }], ['🎬', 'Guide vidéo', () => go({ p: 'guide', m: '' })], ['💬', 'WhatsApp', () => window.open('https://wa.me/' + cfg.whatsapp)], ['📤', 'Partager', () => window.open(partageApp)], ['🎙️', 'Message vocal', () => go({ p: 'vocal', m: '' })], ['📍', 'Boutiques proches', () => go({ p: 'boutiques', m: '' })], ...(cats.length > 1 ? [[mod.icone, cats[0].nom, () => setCat(cats[0].id)]] : []), ['🏪', 'Changer de boutique', () => { localStorage.removeItem('entreprise'); location.href = '/?choix=1' }], ...(estInstallee ? [] : [['📲', 'Installer', () => ouvrir('installer')]])].map(([e, l, f], i) => (
         <motion.button key={l} className="tuile" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * .04 }} whileTap={{ scale: .93 }} onClick={f}><i>{e}</i>{l}</motion.button>))}</div>
       <div className="chips">
         <button className={'chip' + (!cat ? ' on' : '')} onClick={() => setCat('')}>Tout</button>
@@ -289,8 +297,9 @@ export default function App() {
 
   if (!ent) return (<>
     <Fond scene="foret" />
-    <header className="bar"><span className="logo">{config.nom}</span></header>
+    <header className="bar"><span className="logo">{plat.logo && <img className="lg" src={plat.logo} alt="" />}{plat.nom || config.nom}</span></header>
     <main className="pan"><h2>Choisissez votre boutique</h2>
+      {plat.slogan && <span className="small">{plat.slogan}</span>}
       {entreprises === null ? <div className="box">Chargement…</div> : entreprises.length === 0 ? <div className="box">Aucune boutique disponible pour le moment.</div> : entreprises.map(e => (
         <motion.button key={e.id} className="box choix" whileTap={{ scale: .97 }} onClick={() => choisir(e)}>
           {e.logo ? <img className="lg" style={{ width: 44, height: 44 }} src={e.logo} alt="" /> : <span style={{ fontSize: '1.6rem' }}>🏪</span>}
@@ -332,8 +341,8 @@ export default function App() {
           <input name="nom" placeholder="Votre nom" defaultValue={client?.nom || ''} required />
           <input name="tel" type="tel" placeholder="Votre numéro de téléphone" defaultValue={client?.tel || ''} required />
           {mode === 'livraison' && <input name="adr" placeholder="Adresse de livraison" required />}
-          <select value={pay} onChange={e => setPay(e.target.value)}>{PAIEMENTS.map(x => <option key={x}>{x}</option>)}</select>
-          {pay !== PAIEMENTS[0] && <span className="small">Envoyez {fcfa(sousTotal + fraisCmd)} par {pay} au {cfg.paiementNumero}, puis gardez le message de confirmation.</span>}
+          <select value={pay} onChange={e => setPay(e.target.value)}>{paiements.map(x => <option key={x}>{x}</option>)}</select>
+          {pay !== paiements[0] && <span className="small">Envoyez {fcfa(sousTotal + fraisCmd)} par {pay} au {cfg.paiementNumero}, puis gardez le message de confirmation.</span>}
           <div className="row"><span>Produits</span><span>{fcfa(sousTotal)}</span></div>
           <div className="row"><span>Livraison</span><span>{fcfa(fraisCmd)}</span></div>
           <div className="row"><b>Total</b><b className="pr">{fcfa(sousTotal + fraisCmd)}</b></div>
