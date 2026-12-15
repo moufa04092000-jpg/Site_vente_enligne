@@ -136,7 +136,7 @@ export function AideInstall({ evt, installer, nom }) {
     {evt && <button className="btn y" onClick={installer}>📲 Installer maintenant</button>}
     <div className="box">
       <b>Sur Android (Chrome)</b>
-      <span>1. Ouvrez le site dans Chrome. Si vous êtes dans WhatsApp ou Facebook, touchez ⋮ puis « Ouvrir dans Chrome ».</span>
+      <span>1. Ouvrez le site dans Chrome. Si vous voyez une croix ✕ en haut à gauche, ou si vous venez de WhatsApp, Facebook ou d’une autre application, vous êtes dans un mini-navigateur : touchez ⋮ en haut à droite, puis « Ouvrir dans Chrome ».</span>
       <span>2. Touchez le menu ⋮ en haut à droite.</span>
       <span>3. Touchez « Installer l’application » (ou « Ajouter à l’écran d’accueil »).</span>
     </div>
