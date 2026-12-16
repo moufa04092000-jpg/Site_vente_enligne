@@ -115,3 +115,7 @@ textarea{padding:10px 12px;border-radius:10px;border:1px solid var(--l);width:10
 .doigt{position:absolute;font-size:34px;line-height:1;transform:translate(-30%,-8%);pointer-events:none;filter:drop-shadow(0 3px 3px #0006)}
 .anneau{position:absolute;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;border:3px solid var(--o);pointer-events:none}
 .legende{display:flex;flex-direction:column;gap:4px;text-align:center;max-width:330px}
+.hors{background:#b45309;color:#fff;padding:8px 14px;font-size:.85rem;font-weight:600;text-align:center;position:sticky;top:56px;z-index:19}
+.barre{display:grid;grid-template-columns:110px 1fr 30px;gap:8px;align-items:center;font-size:.85rem}
+.barre i{display:block;height:10px;border-radius:6px;background:var(--i)}
+.barre b{text-align:right}

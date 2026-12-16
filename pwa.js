@@ -1,12 +1,15 @@
 import zlib from 'node:zlib'
 import config from './config.js'
 
-const SW = `const C='app-v3';
-self.addEventListener('install',()=>self.skipWaiting());
-self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));
+const SW = `const C='app-v4',I='img-v1';
+self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C).then(c=>c.addAll(['/','/admin.html'])).catch(()=>{}))});
+self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C&&x!==I).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));
 self.addEventListener('push',e=>{let d={};try{d=e.data.json()}catch(x){}e.waitUntil(self.registration.showNotification(d.titre||'Alerte',{body:d.corps||'',icon:'/icon-admin-192.png',badge:'/icon-admin-192.png',vibrate:[300,150,300,150,300],tag:'alerte',renotify:true}))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.matchAll({type:'window',includeUncontrolled:true}).then(l=>{for(const c of l){if(c.url.includes('/admin.html')&&'focus' in c)return c.focus()}return clients.openWindow('/admin.html')}))});
-self.addEventListener('fetch',e=>{const r=e.request;if(r.method!=='GET'||new URL(r.url).origin!==location.origin)return;e.respondWith(fetch(r).then(res=>{const c=res.clone();caches.open(C).then(x=>x.put(r,c));return res}).catch(()=>caches.match(r).then(m=>m||caches.match('/'))))});`
+self.addEventListener('fetch',e=>{const r=e.request;if(r.method!=='GET')return;const u=new URL(r.url);
+if(u.origin!==location.origin){if(r.destination==='image'){e.respondWith(caches.open(I).then(c=>c.match(r).then(m=>{const n=fetch(r).then(x=>{if(x&&(x.ok||x.type==='opaque'))c.put(r,x.clone());return x}).catch(()=>m);return m||n})))}return}
+if(r.mode==='navigate'){e.respondWith(new Promise(ok=>{let fini=false;const cache=()=>caches.match(r).then(m=>m||caches.match(u.pathname.startsWith('/admin')?'/admin.html':'/'));const t=setTimeout(()=>cache().then(m=>{if(m&&!fini){fini=true;ok(m)}}),3500);fetch(r).then(x=>{clearTimeout(t);const c=x.clone();caches.open(C).then(k=>k.put(r,c));if(!fini){fini=true;ok(x)}}).catch(()=>{clearTimeout(t);cache().then(m=>{if(!fini){fini=true;ok(m||new Response('Hors connexion',{status:503}))}})})}));return}
+e.respondWith(caches.open(C).then(c=>c.match(r).then(m=>{const n=fetch(r).then(x=>{if(x.ok)c.put(r,x.clone());return x}).catch(()=>m);return m||n})))});`
 
 const crc = b => {
   const t = []

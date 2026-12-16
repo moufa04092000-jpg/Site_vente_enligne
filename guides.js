@@ -11,6 +11,7 @@ export const guideClient = mod => [
 ]
 
 export const guideAdmin = super_ => [
+  { titre: 'Vendre à la caisse', texte: 'Dans Caisse, touchez les produits vendus, choisissez le paiement, puis « Encaisser ». Le reçu se crée tout seul, même sans Internet.', ecran: [b(5, 5, 42, 22, 'Produit'), b(53, 5, 42, 22, 'Produit'), b(6, 40, 88, 10, '2 articles · 4 500 FCFA'), b(6, 54, 88, 11, '✅ Encaisser et créer le reçu', 'or')], cible: { x: 50, y: 60 } },
   { titre: 'Activer les alertes', texte: 'Dans Plus (ou Alertes), touchez « Activer les alertes », puis Autoriser. Un bip et une vibration confirment que tout marche.', ecran: [b(6, 6, 88, 12, 'Centre d’alertes'), b(6, 24, 88, 11, '🔔 Activer les alertes', 'or'), b(6, 40, 88, 11, '🔊 Tester le son et la vibration')], cible: { x: 50, y: 30 } },
   { titre: 'Ajouter un produit avec photo', texte: 'Dans Gestion, Stock : écrivez le titre et le prix, touchez « Choisir une photo » pour prendre ou choisir une image, puis « Ajouter le produit ».', ecran: [b(6, 5, 88, 8, 'Titre'), b(6, 16, 88, 8, 'Prix en FCFA'), b(6, 27, 88, 9, '📷 Choisir une photo', 'fort'), b(6, 72, 88, 10, 'Ajouter le produit', 'or')], cible: { x: 50, y: 31 } },
   { titre: 'Traiter une commande', texte: 'Dans Commandes, changez l’état : confirmée, en livraison, livrée. L’alarme s’arrête quand plus aucune commande n’attend.', ecran: [b(5, 8, 90, 38, 'Commande n° 12 · Nour · 3 600 FCFA'), b(9, 34, 46, 9, 'en attente ▾', 'fort'), b(62, 34, 28, 9, 'Reçu')], cible: { x: 32, y: 38 } },

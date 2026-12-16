@@ -8,16 +8,16 @@ async function imageRecu(c, cfg) {
   g.fillStyle = '#fff'; g.fillRect(0, 0, W, H)
   g.fillStyle = '#111'; g.font = 'bold 26px sans-serif'; g.fillText(cfg.nom, 24, 44)
   g.font = '16px sans-serif'
-  g.fillText(`Reçu n° ${c.numero} · Référence : ${c.reference}`, 24, 76)
+  g.fillText(`Reçu n° ${c.numero ?? '—'} · Référence : ${c.reference}`, 24, 76)
   g.fillText(new Date(c.created_at).toLocaleString('fr-FR') + ' · ' + (cfg.ville || ''), 24, 100)
   g.fillText(`Client : ${c.nom_client} · ${c.telephone}`, 24, 128)
-  g.fillText(c.mode === 'retrait' ? 'Retrait en boutique' : 'Livraison : ' + c.adresse, 24, 152)
+  g.fillText(c.mode === 'retrait' ? 'Retrait en boutique' : c.mode === 'boutique' ? 'Vente en boutique' : 'Livraison : ' + c.adresse, 24, 152)
   let y = 192
   L.forEach(l => {
     g.textAlign = 'left'; g.fillText(`${l.quantite} × ${l.titre}${l.personnalisation ? ' (' + l.personnalisation + ')' : ''}`, 24, y)
     g.textAlign = 'right'; g.fillText(fcfa(l.prix * l.quantite), W - 24, y); y += 34
   })
-  g.textAlign = 'left'; g.fillText('Livraison', 24, y + 8); g.textAlign = 'right'; g.fillText(fcfa(c.frais), W - 24, y + 8)
+  if (c.mode !== 'boutique') { g.textAlign = 'left'; g.fillText('Livraison', 24, y + 8); g.textAlign = 'right'; g.fillText(fcfa(c.frais), W - 24, y + 8) }
   g.font = 'bold 22px sans-serif'; g.textAlign = 'left'; g.fillText('Total', 24, y + 44); g.textAlign = 'right'; g.fillText(fcfa(c.total), W - 24, y + 44)
   g.font = '15px sans-serif'; g.textAlign = 'left'; g.fillText(`Paiement : ${c.paiement} · Statut : ${c.statut}`, 24, y + 80)
   g.save(); g.translate(W - 100, y + 130); g.rotate(-.2)
@@ -31,7 +31,7 @@ const telecharger = (blob, nom) => { const a = document.createElement('a'); a.hr
 
 export default function Recu({ c, cfg }) {
   const lignes = c.lignes_commande || []
-  const resume = `Reçu n° ${c.numero} - Référence ${c.reference} - ${cfg.nom}\n` + lignes.map(l => `${l.quantite} x ${l.titre} = ${fcfa(l.prix * l.quantite)}`).join('\n') + `\nLivraison : ${fcfa(c.frais)}\nTotal : ${fcfa(c.total)}\nPaiement : ${c.paiement}\nClient : ${c.nom_client} ${c.telephone}`
+  const resume = `Reçu n° ${c.numero ?? '—'} - Référence ${c.reference} - ${cfg.nom}\n` + lignes.map(l => `${l.quantite} x ${l.titre} = ${fcfa(l.prix * l.quantite)}`).join('\n') + `\nLivraison : ${fcfa(c.frais)}\nTotal : ${fcfa(c.total)}\nPaiement : ${c.paiement}\nClient : ${c.nom_client} ${c.telephone}`
   const partager = async () => {
     const blob = await imageRecu(c, cfg)
     const f = new File([blob], `recu-${c.reference}.png`, { type: 'image/png' })
@@ -39,15 +39,15 @@ export default function Recu({ c, cfg }) {
   }
   return (<>
     <div className="recu box">
-      <div className="row"><b className="logo">{cfg.logo && <img className="lg" src={cfg.logo} alt="" />}{cfg.nom}</b><span className="small">Reçu n° {c.numero}</span></div>
+      <div className="row"><b className="logo">{cfg.logo && <img className="lg" src={cfg.logo} alt="" />}{cfg.nom}</b><span className="small">Reçu n° {c.numero ?? '—'}</span></div>
       <b className="pr">Référence : {c.reference}</b>
       <span className="small">{new Date(c.created_at).toLocaleString('fr-FR')} · {cfg.ville}</span>
       <span>Client : {c.nom_client} · {c.telephone}</span>
-      <span>{c.mode === 'retrait' ? 'Retrait en boutique' : 'Livraison : ' + c.adresse}</span>
+      <span>{c.mode === 'retrait' ? 'Retrait en boutique' : c.mode === 'boutique' ? 'Vente en boutique' : 'Livraison : ' + c.adresse}</span>
       <hr />
       {lignes.map(l => <div className="row" key={l.id}><span>{l.quantite} × {l.titre}{l.personnalisation ? ` (« ${l.personnalisation} »)` : ''}</span><span>{fcfa(l.prix * l.quantite)}</span></div>)}
       <hr />
-      <div className="row"><span>Livraison</span><span>{fcfa(c.frais)}</span></div>
+      {c.mode !== 'boutique' && <div className="row"><span>Livraison</span><span>{fcfa(c.frais)}</span></div>}
       <div className="row"><b>Total</b><b className="pr">{fcfa(c.total)}</b></div>
       <span className="small">Paiement : {c.paiement} · Statut : {c.statut}</span>
       <div className="cachet">{cfg.nom}<br />{cfg.ville}</div>

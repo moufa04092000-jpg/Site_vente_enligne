@@ -12,6 +12,8 @@ import GuideVideo from './GuideVideo.jsx'
 import { guideClient } from './guides.js'
 import { modele, chargerModeles } from './modeles.js'
 import { manifestePour } from './manifeste.js'
+import { compter, demarrerStats } from './stats.js'
+import { idAppareil } from './appareil.js'
 import { THEMES } from './themes.js'
 
 const PAIEMENTS = ['À la livraison', 'Airtel Money', 'Moov Money', 'Mynita', 'Orange Money']
@@ -67,11 +69,11 @@ function MessageVocal({ toast, client, fini, ent }) {
     const chemin = `${ent.id}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`
     const up = await sb.storage.from('vocaux').upload(chemin, blob, { contentType: type })
     if (up.error) { setEnvoi(false); return toast(up.error.message) }
-    const ins = await sb.from('messages_vocaux').insert({ entreprise_id: ent.id, nom: f.get('nom'), telephone: f.get('tel'), audio_path: chemin, duree: sec })
+    const ins = await sb.from('messages_vocaux').insert({ entreprise_id: ent.id, appareil: idAppareil(), nom: f.get('nom'), telephone: f.get('tel'), audio_path: chemin, duree: sec })
     setEnvoi(false)
     if (ins.error) return toast(ins.error.message)
     localStorage.setItem('client', JSON.stringify({ nom: f.get('nom'), tel: f.get('tel') }))
-    toast('Message envoyé ✅ La boutique vous rappellera.'); setBlob(null); fini()
+    compter('vocaux'); toast('Message envoyé ✅ La boutique vous rappellera.'); setBlob(null); fini()
   }
   return (
     <div className="pan"><h2>Message vocal</h2>
@@ -101,6 +103,7 @@ export default function App() {
   const mod = modele(ent?.type)
   const [photoVue, setPhotoVue] = useState(null)
   const [plat, setPlat] = useState({})
+  const [enLigne, setEnLigne] = useState(navigator.onLine)
   const [, setTic] = useState(0)
   const paiements = plat.paiements ? plat.paiements.split('|').map(x => x.trim()).filter(Boolean) : PAIEMENTS
   const pay = payChoisi || paiements[0]
@@ -118,7 +121,7 @@ export default function App() {
   const estInstallee = window.matchMedia('(display-mode: standalone)').matches
   const client = lire('client')
 
-  const go = n => { history.pushState(n, ''); setNav(n) }
+  const go = n => { compter('pages'); history.pushState(n, ''); setNav(n) }
   const ouvrir = m => go({ p: nav.p, m })
   const fermer = () => history.back()
   const toast = t => { const id = Date.now() + Math.random(); setToasts(x => [...x, { id, t }]); setTimeout(() => setToasts(x => x.filter(i => i.id !== id)), 6000) }
@@ -128,8 +131,9 @@ export default function App() {
     history.replaceState(NAV0, '')
     const pop = e => setNav(e.state || NAV0)
     const inst = () => setInstallEvt(window.installEvt)
-    window.addEventListener('popstate', pop); window.addEventListener('installpret', inst)
-    return () => { window.removeEventListener('popstate', pop); window.removeEventListener('installpret', inst) }
+    const on = () => setEnLigne(true), off = () => setEnLigne(false)
+    window.addEventListener('popstate', pop); window.addEventListener('installpret', inst); window.addEventListener('online', on); window.addEventListener('offline', off)
+    return () => { window.removeEventListener('popstate', pop); window.removeEventListener('installpret', inst); window.removeEventListener('online', on); window.removeEventListener('offline', off) }
   }, [])
   const charger = async (e = ent) => {
     if (!e) return
@@ -139,6 +143,9 @@ export default function App() {
       sb.from('publicites').select('*').eq('entreprise_id', e.id).eq('actif', true).order('created_at', { ascending: false }),
       sb.from('boutiques').select('*').eq('entreprise_id', e.id).eq('actif', true),
       sb.from('entreprises').select('*').eq('id', e.id).maybeSingle()])
+    const cle = 'cache_' + e.id
+    if (p.error) { try { const k = JSON.parse(localStorage.getItem(cle)); if (k) { setProduits(k.p || []); setCats(k.c || []); setPubs(k.b || []); setBoutiques(k.bq || []); return } } catch {} }
+    else localStorage.setItem(cle, JSON.stringify({ p: p.data, c: c.data, b: b.data, bq: bq.data }))
     setProduits(p.data || []); setCats(c.data || []); setPubs(b.data || []); setBoutiques(bq.data || [])
     if (en.data) { setEnt(en.data); setCfg(versCfg(en.data, config)); setTheme(appliquer(en.data.theme || config.theme, false)); document.title = en.data.nom }
   }
@@ -154,9 +161,14 @@ export default function App() {
     ;(async () => {
       const pr = await sb.from('parametres').select('*')
       const gm = Object.fromEntries((pr.data || []).map(x => [x.cle, x.valeur]))
-      setPlat({ nom: gm.plateforme_nom, slogan: gm.plateforme_slogan, logo: gm.plateforme_logo, paiements: gm.paiements })
+      setPlat({ nom: gm.plateforme_nom, slogan: gm.plateforme_slogan, logo: gm.plateforme_logo, paiements: gm.paiements, stats: gm.statistiques_visiteurs })
       await chargerModeles(sb); setTic(x => x + 1)
-      if (slug) { const { data } = await sb.from('entreprises').select('*').eq('slug', slug).eq('actif', true).maybeSingle(); if (data) return choisir(data, false) }
+      if (slug) {
+        let { data } = await sb.from('entreprises').select('*').eq('slug', slug).eq('actif', true).maybeSingle()
+        if (data) localStorage.setItem('ent_' + slug, JSON.stringify(data))
+        else { try { data = JSON.parse(localStorage.getItem('ent_' + slug)) } catch {} }
+        if (data) return choisir(data, false)
+      }
       const { data } = await sb.from('entreprises').select('*').eq('actif', true).order('nom')
       if ((data || []).length === 1) return choisir(data[0])
       setEntreprises(data || [])
@@ -176,13 +188,14 @@ export default function App() {
 
   useEffect(() => { if (ent && ent.app_separee !== false) manifestePour(ent, THEMES.find(t => t.id === theme)?.i || '#0a8a5f') }, [ent?.id, ent?.nom, ent?.logo, ent?.app_separee, theme])
   useEffect(() => { if (ent && new URLSearchParams(location.search).get('installer')) ouvrir('installer') }, [ent?.id])
+  useEffect(() => { if (ent && plat.stats !== '0') demarrerStats(ent.id) }, [ent?.id, plat.stats])
   const nb = Object.values(panier).reduce((a, b) => a + b, 0)
   const lignes = produits.filter(p => panier[p.id])
   const sousTotal = lignes.reduce((a, p) => a + p.prix * panier[p.id], 0)
   const fraisCmd = mode === 'livraison' ? (cfg.frais_livraison || 0) : 0
   const liste = produits.filter(p => (!cat || p.categorie_id === cat) && p.titre.toLowerCase().includes(q.toLowerCase()))
   const scene = THEMES.find(t => t.id === theme)?.scene
-  const ajout = (p, n = 1) => setPanier(c => { const v = Math.min((c[p.id] || 0) + n, p.stock); if (v === (c[p.id] || 0)) toast('Stock maximum atteint'); return { ...c, [p.id]: v } })
+  const ajout = (p, n = 1) => (compter('ajouts'), setPanier(c => { const v = Math.min((c[p.id] || 0) + n, p.stock); if (v === (c[p.id] || 0)) toast('Stock maximum atteint'); return { ...c, [p.id]: v } }))
   const retire = p => { const n = (panier[p.id] || 0) - 1; const c = { ...panier }; n > 0 ? c[p.id] = n : delete c[p.id]; setPanier(c) }
 
   const micro = () => {
@@ -198,15 +211,16 @@ export default function App() {
   }
   const commander = async e => {
     e.preventDefault()
+    if (!navigator.onLine) return toast('Pas de connexion : la commande en ligne sera possible dès le retour d’Internet.')
     const f = new FormData(e.target)
     const nom = f.get('nom'), tel = f.get('tel')
     const { data, error } = await sb.rpc('commander_client', {
-      p_entreprise: ent.id, p_nom: nom, p_tel: tel, p_adresse: mode === 'livraison' ? f.get('adr') : '',
+      p_entreprise: ent.id, p_appareil: idAppareil(), p_nom: nom, p_tel: tel, p_adresse: mode === 'livraison' ? f.get('adr') : '',
       p_lignes: Object.entries(panier).map(([produit_id, quantite]) => ({ produit_id, quantite, texte: textes[produit_id] || null })),
       p_paiement: pay, p_mode: mode })
     if (error) return toast(error.message)
     const r = await sb.rpc('voir_commande', { p_reference: data, p_tel: tel })
-    localStorage.setItem('client', JSON.stringify({ nom, tel })); memoriser(data, tel, ent.id)
+    localStorage.setItem('client', JSON.stringify({ nom, tel })); memoriser(data, tel, ent.id); compter('commandes')
     setRecu(r.data); setPanier({}); setTextes({}); charger()
     const n = { p: nav.p, m: 'recu' }
     history.replaceState(n, ''); setNav(n)
@@ -270,13 +284,13 @@ export default function App() {
         <p style={{ position: 'relative', fontWeight: 600, marginBottom: 4 }}>Bienvenue{client?.nom ? ', ' + client.nom : ''} !</p>
         <h1>{cfg.slogan}</h1>
         <div className="row" style={{ position: 'relative', marginTop: 12 }}>
-          <input className="search" placeholder="Rechercher un produit" value={q} onChange={e => setQ(e.target.value)} />
+          <input className="search" placeholder="Rechercher un produit" value={q} onChange={e => { if (!q && e.target.value) compter('recherches'); setQ(e.target.value) }} />
           <motion.button whileTap={{ scale: .9 }} animate={ecoute ? { scale: [1, 1.15, 1] } : {}} transition={{ repeat: Infinity, duration: .8 }} className="ic mic" aria-label="Commander par la voix" onClick={micro}>🎤</motion.button>
         </div>
         {ecoute && <p className="small" style={{ position: 'relative', color: '#fff' }}>Je vous écoute… dites par exemple : deux cahiers et un cachet.</p>}
       </motion.section>
       <Pubs pubs={pubs} />
-      <div className="tuiles">{[['🔍', 'Chercher', () => document.querySelector('.search')?.focus()], ['🎤', 'Commande vocale', micro], ['🚚', 'Suivre ma commande', () => go({ p: 'suivi', m: '' })], ['🛒', 'Mon panier', () => ouvrir('panier')], ['🛍️', 'Tout voir', () => { setCat(''); setQ('') }], ['🎬', 'Guide vidéo', () => go({ p: 'guide', m: '' })], ['💬', 'WhatsApp', () => window.open('https://wa.me/' + cfg.whatsapp)], ['📤', 'Partager', () => window.open(partageApp)], ['🎙️', 'Message vocal', () => go({ p: 'vocal', m: '' })], ['📍', 'Boutiques proches', () => go({ p: 'boutiques', m: '' })], ...(cats.length > 1 ? [[mod.icone, cats[0].nom, () => setCat(cats[0].id)]] : []), ['🏪', 'Changer de boutique', () => { localStorage.removeItem('entreprise'); location.href = '/?choix=1' }], ...(estInstallee ? [] : [['📲', 'Installer', () => ouvrir('installer')]])].map(([e, l, f], i) => (
+      <div className="tuiles">{[['🔍', 'Chercher', () => document.querySelector('.search')?.focus()], ['🎤', 'Commande vocale', micro], ['🚚', 'Suivre ma commande', () => go({ p: 'suivi', m: '' })], ['🛒', 'Mon panier', () => ouvrir('panier')], ['🛍️', 'Tout voir', () => { setCat(''); setQ('') }], ['🎬', 'Guide vidéo', () => go({ p: 'guide', m: '' })], ['📞', 'Appeler', () => { compter('appels'); window.location.href = 'tel:+' + String(cfg.whatsapp || '').replace(/\D/g, '') }], ['💬', 'WhatsApp', () => window.open('https://wa.me/' + cfg.whatsapp)], ['📤', 'Partager', () => window.open(partageApp)], ['🎙️', 'Message vocal', () => go({ p: 'vocal', m: '' })], ['📍', 'Boutiques proches', () => go({ p: 'boutiques', m: '' })], ...(cats.length > 1 ? [[mod.icone, cats[0].nom, () => setCat(cats[0].id)]] : []), ['🏪', 'Changer de boutique', () => { localStorage.removeItem('entreprise'); location.href = '/?choix=1' }], ...(estInstallee ? [] : [['📲', 'Installer', () => ouvrir('installer')]])].map(([e, l, f], i) => (
         <motion.button key={l} className="tuile" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * .04 }} whileTap={{ scale: .93 }} onClick={f}><i>{e}</i>{l}</motion.button>))}</div>
       <div className="chips">
         <button className={'chip' + (!cat ? ' on' : '')} onClick={() => setCat('')}>Tout</button>
@@ -293,6 +307,7 @@ export default function App() {
           </motion.div>))}
       </div>
       <div className="partage"><div><b>Partage l’application</b><span className="small">Envoie ce lien à un ami ou à un collègue.</span></div><a className="btn wa" href={partageApp} target="_blank" rel="noreferrer">WhatsApp</a></div>
+      {plat.stats !== '0' && <p className="small" style={{ textAlign: 'center', padding: '0 14px 14px' }}>Nous comptons les visites de façon anonyme (type de téléphone, pages vues) pour améliorer le service.</p>}
     </>)
   }
 
@@ -315,6 +330,7 @@ export default function App() {
       <span className="logo">{cfg.logo && <img className="lg" src={cfg.logo} alt="" />}{cfg.nom}</span>
       {nav.p !== 'accueil' && <button className="btn o sm" onClick={fermer}>← Retour</button>}
     </header>
+    {!enLigne && <div className="hors">📴 Hors connexion : vous pouvez regarder les produits ; commander demande Internet.</div>}
     <div className="toasts"><AnimatePresence>{toasts.map(t => (
       <motion.div key={t.id} className="toast" initial={{ y: -30, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ opacity: 0 }}>{t.t}</motion.div>))}</AnimatePresence></div>
     <motion.main key={nav.p} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .2 }}>{page()}</motion.main>

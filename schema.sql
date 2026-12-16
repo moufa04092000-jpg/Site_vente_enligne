@@ -518,3 +518,207 @@ INSERT INTO public.categories(nom, entreprise_id) SELECT v.nom, e.id FROM (VALUE
 INSERT INTO public.produits(titre, prix, stock, categorie_id, personnalisable, entreprise_id) SELECT v.titre, v.prix, v.stock, c.id, v.perso, c.entreprise_id FROM (VALUES ('Cahier 96 pages', 300, 100, 'Cahiers et papeterie', false), ('Stylo à bille bleu', 100, 200, 'Stylos et écriture', false), ('Boîte de 12 stylos', 1000, 40, 'Stylos et écriture', false), ('Cachet personnalisé (texte au choix)', 3500, 50, 'Cachets et tampons', true), ('Cachet dateur', 2500, 30, 'Cachets et tampons', false), ('Encre pour tampon', 800, 40, 'Cachets et tampons', false), ('Règle 30 cm', 200, 80, 'Fournitures de bureau', false)) AS v(titre, prix, stock, cat, perso) JOIN public.categories c ON c.nom = v.cat AND c.entreprise_id = (SELECT id FROM public.entreprises WHERE slug = 'librairie') ON CONFLICT (entreprise_id, titre) DO NOTHING;
 INSERT INTO public.publicites(titre, texte, entreprise_id) SELECT 'Cachets personnalisés', 'Votre cachet prêt vite. Commandez dès maintenant !', id FROM public.entreprises WHERE slug = 'librairie' AND NOT EXISTS (SELECT 1 FROM public.publicites);
 INSERT INTO public.modeles(type, nom, icone, perso, exemple, placeholder_perso, slogan, categories) VALUES ('librairie', 'Librairie', '✏️', '🔏', 'deux cahiers et un cachet', 'Texte à mettre sur le cachet', 'Cahiers, stylos, cachets et livres, livrés chez vous.', 'Cahiers et papeterie|Stylos et écriture|Cachets et tampons|Livres scolaires'), ('patisserie', 'Gâteaux et pâtisserie', '🎂', '🎂', 'deux gâteaux au chocolat et un jus', 'Message à écrire sur le gâteau (ex. Joyeux anniversaire)', 'Gâteaux et pâtisseries frais, livrés chez vous.', 'Gâteaux|Pâtisseries|Boissons'), ('restaurant', 'Restaurant', '🍽️', '📝', 'deux riz au poulet et un jus', 'Précisions (ex. sans piment)', 'Vos plats préférés, livrés chez vous.', 'Plats|Boissons|Desserts'), ('pharmacie', 'Pharmacie', '💊', '📝', 'deux boîtes de paracétamol', 'Précisions (ex. dosage, ordonnance)', 'Vos médicaments, livrés chez vous.', 'Médicaments|Hygiène et soins|Bébé et maternité|Matériel médical'), ('autre', 'Autre', '🛍️', '📝', 'deux produits', 'Précisions pour ce produit', 'Commandez en ligne, livré chez vous.', 'Produits') ON CONFLICT (type) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS public.blocages (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), entreprise_id uuid REFERENCES public.entreprises(id) ON DELETE CASCADE, tel text, appareil text, nom text, raison text, created_at timestamptz NOT NULL DEFAULT now());
+
+ALTER TABLE public.commandes ADD COLUMN IF NOT EXISTS vendeur_id uuid REFERENCES public.profiles(id) ON DELETE SET NULL;
+ALTER TABLE public.commandes ADD COLUMN IF NOT EXISTS synchro_id uuid;
+ALTER TABLE public.commandes ADD COLUMN IF NOT EXISTS appareil text;
+ALTER TABLE public.messages_vocaux ADD COLUMN IF NOT EXISTS appareil text;
+CREATE UNIQUE INDEX IF NOT EXISTS commandes_synchro_uq ON public.commandes(synchro_id);
+CREATE UNIQUE INDEX IF NOT EXISTS blocages_tel_uq ON public.blocages(entreprise_id, tel);
+CREATE UNIQUE INDEX IF NOT EXISTS blocages_appareil_uq ON public.blocages(entreprise_id, appareil);
+CREATE INDEX IF NOT EXISTS idx_commandes_appareil ON public.commandes(appareil, created_at DESC);
+
+DROP FUNCTION IF EXISTS public.commander_client(uuid,text,text,text,jsonb,text,text);
+
+CREATE OR REPLACE FUNCTION public.norm_tel(t text) RETURNS text LANGUAGE plpgsql IMMUTABLE AS $$
+BEGIN
+RETURN right(regexp_replace(coalesce(t, ''), '\D', '', 'g'), 8);
+END $$;
+
+CREATE OR REPLACE FUNCTION public.est_bloque(p_entreprise uuid, p_tel text, p_appareil text) RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+RETURN EXISTS (SELECT 1 FROM public.blocages b WHERE (b.entreprise_id = p_entreprise OR b.entreprise_id IS NULL) AND ((b.tel IS NOT NULL AND length(public.norm_tel(p_tel)) >= 8 AND b.tel = public.norm_tel(p_tel)) OR (b.appareil IS NOT NULL AND coalesce(p_appareil, '') <> '' AND b.appareil = p_appareil)));
+END $$;
+
+CREATE OR REPLACE FUNCTION public.est_personnel_de(e uuid) RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+RETURN coalesce((SELECT role = 'superadmin' OR (role IN ('admin','gestionnaire','vendeur') AND entreprise_id = e) FROM public.profiles WHERE id = auth.uid()), false);
+END $$;
+
+CREATE OR REPLACE FUNCTION public.bloquer_contact(p_entreprise uuid, p_tel text, p_appareil text, p_nom text, p_raison text) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+IF NOT public.est_gestion_de(p_entreprise) THEN RAISE EXCEPTION 'Non autorisé'; END IF;
+IF length(public.norm_tel(p_tel)) >= 8 THEN
+INSERT INTO public.blocages(entreprise_id, tel, nom, raison) VALUES (p_entreprise, public.norm_tel(p_tel), p_nom, p_raison) ON CONFLICT DO NOTHING;
+END IF;
+IF coalesce(p_appareil, '') <> '' THEN
+INSERT INTO public.blocages(entreprise_id, appareil, nom, raison) VALUES (p_entreprise, p_appareil, p_nom, p_raison) ON CONFLICT DO NOTHING;
+END IF;
+END $$;
+
+CREATE OR REPLACE FUNCTION public.commander_client(p_entreprise uuid, p_nom text, p_tel text, p_adresse text, p_lignes jsonb, p_paiement text, p_mode text, p_appareil text DEFAULT NULL) RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+l jsonb;
+pr public.produits;
+v_id uuid;
+v_num integer;
+v_ref text;
+v_total integer := 0;
+v_frais integer := 0;
+q integer;
+BEGIN
+IF NOT EXISTS (SELECT 1 FROM public.entreprises WHERE id = p_entreprise AND actif) THEN RAISE EXCEPTION 'Boutique indisponible'; END IF;
+IF public.est_bloque(p_entreprise, p_tel, p_appareil) THEN RAISE EXCEPTION 'Vous ne pouvez pas commander dans cette boutique.'; END IF;
+IF (SELECT count(*) FROM public.commandes WHERE entreprise_id = p_entreprise AND mode <> 'boutique' AND created_at > now() - interval '1 hour' AND (public.norm_tel(telephone) = public.norm_tel(p_tel) OR (coalesce(p_appareil, '') <> '' AND appareil = p_appareil))) >= 5 THEN RAISE EXCEPTION 'Trop de commandes en peu de temps. Réessayez plus tard.'; END IF;
+IF coalesce(trim(p_nom), '') = '' THEN RAISE EXCEPTION 'Nom requis'; END IF;
+IF length(regexp_replace(coalesce(p_tel, ''), '\D', '', 'g')) < 8 THEN RAISE EXCEPTION 'Numéro de téléphone invalide'; END IF;
+IF jsonb_typeof(p_lignes) <> 'array' OR jsonb_array_length(p_lignes) = 0 THEN RAISE EXCEPTION 'Panier vide'; END IF;
+IF jsonb_array_length(p_lignes) > 30 THEN RAISE EXCEPTION 'Panier trop grand'; END IF;
+IF p_mode NOT IN ('livraison','retrait') THEN RAISE EXCEPTION 'Mode de livraison invalide'; END IF;
+IF NOT (p_paiement = ANY(public.liste_paiements())) THEN RAISE EXCEPTION 'Mode de paiement invalide'; END IF;
+IF p_mode = 'livraison' AND coalesce(p_adresse, '') = '' THEN RAISE EXCEPTION 'Adresse de livraison requise'; END IF;
+IF p_mode = 'livraison' THEN SELECT frais_livraison INTO v_frais FROM public.entreprises WHERE id = p_entreprise; END IF;
+LOOP
+v_ref := upper(substr(md5(gen_random_uuid()::text), 1, 6));
+EXIT WHEN NOT EXISTS (SELECT 1 FROM public.commandes WHERE reference = v_ref);
+END LOOP;
+INSERT INTO public.commandes(entreprise_id, client_id, nom_client, telephone, adresse, total, paiement, mode, frais, reference, appareil) VALUES (p_entreprise, NULL, trim(p_nom), trim(p_tel), coalesce(p_adresse, ''), 0, p_paiement, p_mode, v_frais, v_ref, nullif(left(p_appareil, 64), '')) RETURNING id, numero INTO v_id, v_num;
+FOR l IN SELECT * FROM jsonb_array_elements(p_lignes) LOOP
+q := (l->>'quantite')::integer;
+SELECT * INTO pr FROM public.produits WHERE id = (l->>'produit_id')::uuid AND actif AND entreprise_id = p_entreprise FOR UPDATE;
+IF NOT FOUND OR q < 1 OR q > 100 OR pr.stock < q THEN RAISE EXCEPTION 'Stock insuffisant'; END IF;
+UPDATE public.produits SET stock = stock - q WHERE id = pr.id;
+INSERT INTO public.lignes_commande(commande_id, produit_id, titre, prix, quantite, personnalisation) VALUES (v_id, pr.id, pr.titre, pr.prix, q, left(nullif(l->>'texte', ''), 120));
+v_total := v_total + pr.prix * q;
+IF pr.stock - q <= pr.seuil_alerte THEN
+INSERT INTO public.notifications(destinataire_id, message, commande_id) SELECT id, 'Stock minimal atteint : ' || pr.titre || ' (' || (pr.stock - q) || ' restant)', v_id FROM public.profiles WHERE role IN ('admin','gestionnaire') AND entreprise_id = p_entreprise;
+END IF;
+END LOOP;
+UPDATE public.commandes SET total = v_total + v_frais WHERE id = v_id;
+INSERT INTO public.notifications(destinataire_id, message, commande_id) SELECT id, 'Nouvelle commande n° ' || v_num || ' (réf. ' || v_ref || ') de ' || trim(p_nom) || ' : ' || (v_total + v_frais) || ' FCFA (' || p_paiement || ', ' || p_mode || ')', v_id FROM public.profiles WHERE role IN ('admin','gestionnaire') AND entreprise_id = p_entreprise;
+RETURN v_ref;
+END $$;
+
+CREATE OR REPLACE FUNCTION public.vendre_en_boutique(p_entreprise uuid, p_synchro uuid, p_reference text, p_nom text, p_tel text, p_paiement text, p_lignes jsonb, p_date timestamptz) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+l jsonb;
+pr public.produits;
+v_id uuid;
+v_num integer;
+v_ref text;
+v_total integer := 0;
+q integer;
+BEGIN
+IF NOT public.est_personnel_de(p_entreprise) THEN RAISE EXCEPTION 'Non autorisé'; END IF;
+SELECT id, numero, reference, total INTO v_id, v_num, v_ref, v_total FROM public.commandes WHERE synchro_id = p_synchro;
+IF FOUND THEN RETURN jsonb_build_object('numero', v_num, 'reference', v_ref, 'total', v_total, 'deja', true); END IF;
+v_total := 0;
+IF jsonb_typeof(p_lignes) <> 'array' OR jsonb_array_length(p_lignes) = 0 THEN RAISE EXCEPTION 'Vente vide'; END IF;
+IF NOT (p_paiement = 'Espèces' OR p_paiement = ANY(public.liste_paiements())) THEN RAISE EXCEPTION 'Mode de paiement invalide'; END IF;
+v_ref := upper(left(regexp_replace(coalesce(p_reference, ''), '[^A-Za-z0-9]', '', 'g'), 6));
+IF length(v_ref) < 6 OR EXISTS (SELECT 1 FROM public.commandes WHERE reference = v_ref) THEN
+LOOP
+v_ref := upper(substr(md5(gen_random_uuid()::text), 1, 6));
+EXIT WHEN NOT EXISTS (SELECT 1 FROM public.commandes WHERE reference = v_ref);
+END LOOP;
+END IF;
+INSERT INTO public.commandes(entreprise_id, client_id, vendeur_id, synchro_id, nom_client, telephone, adresse, total, statut, paiement, mode, frais, reference, created_at) VALUES (p_entreprise, NULL, auth.uid(), p_synchro, coalesce(nullif(trim(p_nom), ''), 'Client comptoir'), coalesce(trim(p_tel), ''), '', 0, 'livrée', p_paiement, 'boutique', 0, v_ref, least(coalesce(p_date, now()), now())) RETURNING id, numero INTO v_id, v_num;
+FOR l IN SELECT * FROM jsonb_array_elements(p_lignes) LOOP
+q := (l->>'quantite')::integer;
+IF q < 1 OR q > 1000 THEN RAISE EXCEPTION 'Quantité invalide'; END IF;
+SELECT * INTO pr FROM public.produits WHERE id = (l->>'produit_id')::uuid AND entreprise_id = p_entreprise FOR UPDATE;
+IF NOT FOUND THEN RAISE EXCEPTION 'Produit introuvable'; END IF;
+UPDATE public.produits SET stock = greatest(stock - q, 0) WHERE id = pr.id;
+INSERT INTO public.lignes_commande(commande_id, produit_id, titre, prix, quantite, personnalisation) VALUES (v_id, pr.id, pr.titre, pr.prix, q, left(nullif(l->>'texte', ''), 120));
+v_total := v_total + pr.prix * q;
+IF greatest(pr.stock - q, 0) <= pr.seuil_alerte THEN
+INSERT INTO public.notifications(destinataire_id, message, commande_id) SELECT id, 'Stock minimal atteint : ' || pr.titre || ' (' || greatest(pr.stock - q, 0) || ' restant)', v_id FROM public.profiles WHERE role IN ('admin','gestionnaire') AND entreprise_id = p_entreprise;
+END IF;
+END LOOP;
+UPDATE public.commandes SET total = v_total WHERE id = v_id;
+RETURN jsonb_build_object('numero', v_num, 'reference', v_ref, 'total', v_total, 'deja', false);
+END $$;
+
+CREATE OR REPLACE FUNCTION public.affecter_utilisateur(p_email text, p_entreprise uuid, p_role text) RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+v_user uuid;
+v_ent uuid;
+v_r text;
+BEGIN
+IF NOT public.est_admin_de(p_entreprise) THEN RAISE EXCEPTION 'Non autorisé'; END IF;
+IF p_role NOT IN ('vendeur','gestionnaire','admin') THEN RAISE EXCEPTION 'Rôle invalide'; END IF;
+SELECT id INTO v_user FROM auth.users WHERE lower(email) = lower(trim(p_email));
+IF v_user IS NOT NULL THEN
+SELECT role, entreprise_id INTO v_r, v_ent FROM public.profiles WHERE id = v_user;
+IF v_r = 'superadmin' THEN RAISE EXCEPTION 'Compte protégé'; END IF;
+IF v_ent IS NOT NULL AND v_ent <> p_entreprise AND v_r IN ('admin','gestionnaire') AND NOT public.est_super() THEN RAISE EXCEPTION 'Cet utilisateur appartient à une autre entreprise'; END IF;
+INSERT INTO public.profiles(id, role, entreprise_id) VALUES (v_user, p_role, p_entreprise) ON CONFLICT (id) DO UPDATE SET role = excluded.role, entreprise_id = excluded.entreprise_id;
+RETURN 'affecté';
+END IF;
+INSERT INTO public.invitations(email, entreprise_id, role) VALUES (lower(trim(p_email)), p_entreprise, p_role) ON CONFLICT (email) DO UPDATE SET entreprise_id = excluded.entreprise_id, role = excluded.role;
+RETURN 'invité';
+END $$;
+
+ALTER TABLE public.blocages ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS blocages_gestion ON public.blocages;
+CREATE POLICY blocages_gestion ON public.blocages FOR ALL TO authenticated USING (public.est_gestion_de(entreprise_id)) WITH CHECK (public.est_gestion_de(entreprise_id));
+DROP POLICY IF EXISTS commandes_vendeur ON public.commandes;
+CREATE POLICY commandes_vendeur ON public.commandes FOR SELECT TO authenticated USING (vendeur_id = auth.uid());
+DROP POLICY IF EXISTS lignes_vendeur ON public.lignes_commande;
+CREATE POLICY lignes_vendeur ON public.lignes_commande FOR SELECT TO authenticated USING (EXISTS (SELECT 1 FROM public.commandes c WHERE c.id = commande_id AND c.vendeur_id = auth.uid()));
+DROP POLICY IF EXISTS vocaux_envoi ON public.messages_vocaux;
+CREATE POLICY vocaux_envoi ON public.messages_vocaux FOR INSERT TO anon, authenticated WITH CHECK (entreprise_id IS NOT NULL AND length(trim(nom)) > 0 AND length(regexp_replace(telephone, '\D', '', 'g')) >= 8 AND length(audio_path) > 0 AND NOT public.est_bloque(entreprise_id, telephone, appareil));
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.blocages TO authenticated;
+
+DO $$
+BEGIN
+IF to_regprocedure('public.commander_client(uuid,text,text,text,jsonb,text,text,text)') IS NOT NULL THEN
+GRANT EXECUTE ON FUNCTION public.commander_client(uuid,text,text,text,jsonb,text,text,text) TO anon, authenticated;
+END IF;
+IF to_regprocedure('public.vendre_en_boutique(uuid,uuid,text,text,text,text,jsonb,timestamptz)') IS NOT NULL THEN
+GRANT EXECUTE ON FUNCTION public.vendre_en_boutique(uuid,uuid,text,text,text,text,jsonb,timestamptz) TO authenticated;
+END IF;
+IF to_regprocedure('public.bloquer_contact(uuid,text,text,text,text)') IS NOT NULL THEN
+GRANT EXECUTE ON FUNCTION public.bloquer_contact(uuid,text,text,text,text) TO authenticated;
+END IF;
+IF to_regprocedure('public.est_bloque(uuid,text,text)') IS NOT NULL THEN
+GRANT EXECUTE ON FUNCTION public.est_bloque(uuid,text,text) TO anon, authenticated;
+END IF;
+IF to_regprocedure('public.est_personnel_de(uuid)') IS NOT NULL THEN
+GRANT EXECUTE ON FUNCTION public.est_personnel_de(uuid) TO anon, authenticated;
+END IF;
+IF to_regprocedure('public.norm_tel(text)') IS NOT NULL THEN
+GRANT EXECUTE ON FUNCTION public.norm_tel(text) TO anon, authenticated;
+END IF;
+END $$;
+
+CREATE TABLE IF NOT EXISTS public.visites (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), session_id text NOT NULL UNIQUE, entreprise_id uuid REFERENCES public.entreprises(id) ON DELETE CASCADE, appareil_id text, marque text, modele text, os text, navigateur text, memoire_go numeric, coeurs integer, ecran text, langue text, reseau text, stockage_utilise integer, stockage_quota integer, tas_js integer, installe boolean NOT NULL DEFAULT false, actions jsonb NOT NULL DEFAULT '{}'::jsonb, premiere_visite timestamptz NOT NULL DEFAULT now(), derniere_visite timestamptz NOT NULL DEFAULT now());
+
+CREATE INDEX IF NOT EXISTS idx_visites_ent ON public.visites(entreprise_id, derniere_visite DESC);
+
+CREATE OR REPLACE FUNCTION public.noter_visite(p_session text, p_entreprise uuid, p_infos jsonb, p_actions jsonb) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+IF coalesce(p_session, '') = '' OR length(p_session) > 64 THEN RETURN; END IF;
+IF EXISTS (SELECT 1 FROM public.parametres WHERE cle = 'statistiques_visiteurs' AND valeur = '0') THEN RETURN; END IF;
+INSERT INTO public.visites(session_id, entreprise_id, appareil_id, marque, modele, os, navigateur, memoire_go, coeurs, ecran, langue, reseau, stockage_utilise, stockage_quota, tas_js, installe, actions) VALUES (p_session, p_entreprise, left(p_infos->>'appareil_id', 64), left(p_infos->>'marque', 40), left(p_infos->>'modele', 60), left(p_infos->>'os', 40), left(p_infos->>'navigateur', 40), nullif(p_infos->>'memoire_go', '')::numeric, nullif(p_infos->>'coeurs', '')::integer, left(p_infos->>'ecran', 20), left(p_infos->>'langue', 20), left(p_infos->>'reseau', 20), nullif(p_infos->>'stockage_utilise', '')::integer, nullif(p_infos->>'stockage_quota', '')::integer, nullif(p_infos->>'tas_js', '')::integer, coalesce((p_infos->>'installe')::boolean, false), coalesce(p_actions, '{}'::jsonb)) ON CONFLICT (session_id) DO UPDATE SET actions = excluded.actions, derniere_visite = now(), stockage_utilise = excluded.stockage_utilise, tas_js = excluded.tas_js;
+EXCEPTION WHEN OTHERS THEN
+RETURN;
+END $$;
+
+ALTER TABLE public.visites ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS visites_super ON public.visites;
+CREATE POLICY visites_super ON public.visites FOR ALL TO authenticated USING (public.est_super()) WITH CHECK (public.est_super());
+
+GRANT SELECT, DELETE ON public.visites TO authenticated;
+
+DO $$
+BEGIN
+IF to_regprocedure('public.noter_visite(text,uuid,jsonb,jsonb)') IS NOT NULL THEN
+GRANT EXECUTE ON FUNCTION public.noter_visite(text,uuid,jsonb,jsonb) TO anon, authenticated;
+END IF;
+END $$;

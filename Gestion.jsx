@@ -4,7 +4,7 @@ import { fcfa, Courbe, Photo, ReinitMotDePasse } from './ui.jsx'
 import { THEMES } from './themes.js'
 
 const STATUTS = ['en attente', 'confirmée', 'en livraison', 'livrée', 'annulée']
-const ROLES = ['client', 'gestionnaire', 'admin']
+const ROLES = ['client', 'vendeur', 'gestionnaire', 'admin']
 const VIDE = { titre: '', prix: '', stock: '', seuil_alerte: '5', image_url: '', categorie_id: '', personnalisable: false }
 
 export default function Gestion({ ent, profil, cats, tick, toast, rafraichir, voirRecu }) {
@@ -19,6 +19,8 @@ export default function Gestion({ ent, profil, cats, tick, toast, rafraichir, vo
   const [boutiques, setBoutiques] = useState([])
   const [pubs, setPubs] = useState([])
   const [rg, setRg] = useState({})
+  const [bloques, setBloques] = useState([])
+  const [bl, setBl] = useState({ tel: '', raison: '' })
   const [vue, setVue] = useState('cours')
   const [nc, setNc] = useState('')
   const [f, setF] = useState(VIDE)
@@ -27,13 +29,14 @@ export default function Gestion({ ent, profil, cats, tick, toast, rafraichir, vo
   const [inv, setInv] = useState({ email: '', role: 'gestionnaire' })
   const load = async () => {
     const q = (t, sel = '*') => sb.from(t).select(sel).eq('entreprise_id', eid)
-    const [c, p, mv, bq, pb] = await Promise.all([
+    const [c, p, mv, bq, pb, bk] = await Promise.all([
       q('commandes', '*, lignes_commande(*)').order('created_at', { ascending: false }),
       q('produits').order('titre'),
       q('messages_vocaux').order('created_at', { ascending: false }).limit(50),
       q('boutiques').order('created_at'),
-      q('publicites').order('created_at', { ascending: false })])
-    setCmds(c.data || []); setProds(p.data || []); setVocaux(mv.data || []); setBoutiques(bq.data || []); setPubs(pb.data || [])
+      q('publicites').order('created_at', { ascending: false }),
+      q('blocages').order('created_at', { ascending: false })])
+    setCmds(c.data || []); setProds(p.data || []); setVocaux(mv.data || []); setBoutiques(bq.data || []); setPubs(pb.data || []); setBloques(bk.data || [])
     if ((mv.data || []).length) {
       const s = await sb.storage.from('vocaux').createSignedUrls(mv.data.map(m => m.audio_path), 3600)
       setUrls(Object.fromEntries((s.data || []).map(x => [x.path, x.signedUrl])))
@@ -93,12 +96,18 @@ export default function Gestion({ ent, profil, cats, tick, toast, rafraichir, vo
   const viderArchives = async () => { if (!window.confirm('Supprimer définitivement toutes les archives ?')) return; const { error } = await sb.from('commandes').delete().eq('entreprise_id', eid).eq('archive', true); fini('Archives supprimées ✅', error) }
   const supprimerCommande = c => { if (!window.confirm(`Supprimer la commande n° ${c.numero} ?${fin(c) ? '' : ' Le stock sera remis.'}`)) return; supprimer('commandes', c.id) }
   const supprimerCat = c => { if (!window.confirm(`Supprimer le type « ${c.nom} » ? Les produits gardés restent sans type.`)) return; supprimer('categories', c.id) }
+  const bloquer = async (tel, appareil, nom, raison) => {
+    if (!window.confirm(`Bloquer ${nom || tel} ? Cette personne ne pourra plus commander ni envoyer de message vocal.`)) return
+    const { error } = await sb.rpc('bloquer_contact', { p_entreprise: eid, p_tel: tel || '', p_appareil: appareil || '', p_nom: nom || '', p_raison: raison || '' })
+    fini('Personne bloquée 🚫', error)
+  }
+  const bloquerNumero = async e => { e.preventDefault(); await bloquer(bl.tel, '', bl.tel, bl.raison || 'Bloqué par la boutique'); setBl({ tel: '', raison: '' }) }
   const valides = cmds.filter(c => c.statut !== 'annulée')
   const jours = [...Array(14)].map((_, i) => { const d = new Date(); d.setDate(d.getDate() - 13 + i); return d.toISOString().slice(0, 10) })
   const data = jours.map(j => ({ j: j.slice(5), v: valides.filter(c => c.created_at.slice(0, 10) === j).reduce((a, c) => a + c.total, 0) }))
   const bas = prods.filter(p => p.actif && p.stock <= p.seuil_alerte)
   const catNom = p => cats.find(c => c.id === p.categorie_id)?.nom || 'Sans type'
-  const onglets = [['tableau', '📈 Tableau'], ['commandes', '🧾 Commandes'], ['produits', '📦 Stock'], ['pubs', '📢 Publicités'], ['vocaux', '🎙️ Vocaux'], ['boutiques', '📍 Points de vente'], ...(patron ? [['equipe', '👥 Équipe'], ['reglages', '⚙️ Réglages']] : [])]
+  const onglets = [['tableau', '📈 Tableau'], ['commandes', '🧾 Commandes'], ['produits', '📦 Stock'], ['pubs', '📢 Publicités'], ['vocaux', '🎙️ Vocaux'], ['boutiques', '📍 Points de vente'], ['bloques', '🚫 Bloqués'], ...(patron ? [['equipe', '👥 Équipe'], ['reglages', '⚙️ Réglages']] : [])]
   const champ = (k, l, type = 'text') => <label key={k} className="small">{l}<input type={type} value={rg[k] ?? ent[k] ?? ''} onChange={e => setRg({ ...rg, [k]: e.target.value })} /></label>
   return (
     <div className="pan">
@@ -125,7 +134,7 @@ export default function Gestion({ ent, profil, cats, tick, toast, rafraichir, vo
         {cmds.filter(filtres[vue]).map(c => (
           <div className="box nl" key={c.id}>
             <div className="row"><b>n° {c.numero} · réf. {c.reference} · {c.nom_client}</b><span className="pr">{fcfa(c.total)}</span></div>
-            <span className="small">{c.telephone} · {c.mode === 'retrait' ? 'Retrait en boutique' : c.adresse} · {c.paiement} · {new Date(c.created_at).toLocaleString('fr-FR')}</span>
+            <span className="small">{c.telephone} · {c.mode === 'retrait' ? 'Retrait en boutique' : c.mode === 'boutique' ? 'Vente en boutique' : c.adresse} · {c.paiement} · {new Date(c.created_at).toLocaleString('fr-FR')}</span>
             {c.lignes_commande.map(l => <span key={l.id}>{l.quantite} × {l.titre}{l.personnalisation ? ` — texte : « ${l.personnalisation} »` : ''}</span>)}
             <div className="row">
               <select value={c.statut} onChange={e => maj('commandes', c.id, { statut: e.target.value })}>{STATUTS.map(s => <option key={s}>{s}</option>)}</select>
@@ -134,6 +143,7 @@ export default function Gestion({ ent, profil, cats, tick, toast, rafraichir, vo
             <div className="row">
               {fin(c) && <button className="btn o sm" onClick={() => maj('commandes', c.id, { archive: !c.archive })}>{c.archive ? 'Remettre dans la liste' : '🗄️ Masquer (archiver)'}</button>}
               <button className="btn o sm" onClick={() => supprimerCommande(c)}>🗑️ Supprimer</button>
+              {c.mode !== 'boutique' && <button className="btn o sm" onClick={() => bloquer(c.telephone, c.appareil, c.nom_client, 'Bloqué depuis une commande')}>🚫 Bloquer</button>}
             </div>
           </div>))}
       </>)}
@@ -185,7 +195,7 @@ export default function Gestion({ ent, profil, cats, tick, toast, rafraichir, vo
           <div className="row"><b>{m.nom}</b><span className="small">{new Date(m.created_at).toLocaleString('fr-FR')} · {m.duree} s</span></div>
           {urls[m.audio_path] ? <audio controls src={urls[m.audio_path]} /> : <span className="small">Chargement de l’audio…</span>}
           <a className="btn o sm" href={`tel:${m.telephone}`}>📞 Rappeler {m.telephone}</a>
-          <div className="row"><button className="btn o sm" onClick={() => maj('messages_vocaux', m.id, { lu: !m.lu })}>{m.lu ? 'Marquer non traité' : 'Marquer traité'}</button><button className="btn o sm" onClick={() => supprimerVocal(m)}>Supprimer</button></div>
+          <div className="row"><button className="btn o sm" onClick={() => maj('messages_vocaux', m.id, { lu: !m.lu })}>{m.lu ? 'Marquer non traité' : 'Marquer traité'}</button><button className="btn o sm" onClick={() => supprimerVocal(m)}>Supprimer</button><button className="btn o sm" onClick={() => bloquer(m.telephone, m.appareil, m.nom, 'Bloqué depuis un message vocal')}>🚫 Bloquer</button></div>
         </div>)))}
       {onglet === 'boutiques' && (<>
         <form className="box" onSubmit={ajouterBoutique}>
@@ -201,11 +211,24 @@ export default function Gestion({ ent, profil, cats, tick, toast, rafraichir, vo
           <div className="box" key={b.id}><b>{b.nom}</b><span className="small">{b.adresse} · {b.telephone} · {b.actif ? 'visible' : 'masqué'}</span>
             <div className="row"><button className="btn o sm" onClick={() => maj('boutiques', b.id, { actif: !b.actif })}>{b.actif ? 'Masquer' : 'Afficher'}</button><button className="btn o sm" onClick={() => supprimer('boutiques', b.id)}>Supprimer</button></div></div>))}
       </>)}
+      {onglet === 'bloques' && (<>
+        <form className="box" onSubmit={bloquerNumero}>
+          <b>Bloquer un numéro</b>
+          <input type="tel" placeholder="Numéro de téléphone" value={bl.tel} onChange={e => setBl({ ...bl, tel: e.target.value })} required />
+          <input placeholder="Raison (facultatif)" value={bl.raison} onChange={e => setBl({ ...bl, raison: e.target.value })} />
+          <button className="btn y">🚫 Bloquer</button>
+          <span className="small">Une personne bloquée ne peut plus commander ni envoyer de message vocal dans cette entreprise. Depuis une commande, le bouton Bloquer bloque aussi son téléphone.</span>
+        </form>
+        {bloques.length === 0 && <div className="box">Aucune personne bloquée.</div>}
+        {bloques.map(b => (
+          <div className="box row" key={b.id}><span>{b.nom || b.tel || 'Téléphone'} <span className="small">{b.tel ? '· numéro ' + b.tel : '· appareil'} {b.raison ? '· ' + b.raison : ''}</span></span>
+            <button className="btn o sm" onClick={() => supprimer('blocages', b.id)}>Débloquer</button></div>))}
+      </>)}
       {onglet === 'equipe' && (<>
         <form className="box" onSubmit={inviter}>
           <b>Ajouter un membre de l’équipe</b>
           <input type="email" placeholder="E-mail de la personne" value={inv.email} onChange={e => setInv({ ...inv, email: e.target.value })} required />
-          <select value={inv.role} onChange={e => setInv({ ...inv, role: e.target.value })}><option value="gestionnaire">Gestionnaire</option><option value="admin">Administrateur</option></select>
+          <select value={inv.role} onChange={e => setInv({ ...inv, role: e.target.value })}><option value="vendeur">Vendeur (caisse)</option><option value="gestionnaire">Gestionnaire</option><option value="admin">Administrateur</option></select>
           <button className="btn y">Ajouter</button>
           <span className="small">Si la personne n’a pas encore de compte, elle devra créer le sien avec cet e-mail dans l’application de gestion.</span>
         </form>

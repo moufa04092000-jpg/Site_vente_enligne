@@ -38,3 +38,9 @@ Test d'alerte application fermée : Alertes > « Tester l'alerte application fer
 
 ## Paramètres de la plateforme (super administrateur)
 Application de gestion > Plateforme : nom, message d'accueil et logo de la plateforme, moyens de paiement, valeurs de départ des nouvelles entreprises, et types d'entreprise (librairie, gâteaux, restaurant, pharmacie, ou nouveaux types) avec leurs icônes, textes et types de produits de départ.
+
+## Caisse, hors connexion, blocage, visiteurs
+- Rôle Vendeur : ne voit que la Caisse. Les ventes en boutique créent le reçu tout de suite, même sans Internet, et partent au serveur dès que la connexion revient.
+- Blocage : Gestion > Bloqués, ou bouton Bloquer sur une commande ou un message vocal (numéro et téléphone).
+- Visiteurs : Plateforme > Visiteurs (super administrateur) ; activable ou coupable dans Plateforme > Réglages.
+- Installation neuve : sql_1 à sql_8, puis sql_12 et sql_13.

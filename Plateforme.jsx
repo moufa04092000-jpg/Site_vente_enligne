@@ -4,7 +4,7 @@ import { Photo } from './ui.jsx'
 import { THEMES } from './themes.js'
 import { chargerModeles } from './modeles.js'
 
-const CLES = ['plateforme_nom', 'plateforme_slogan', 'plateforme_logo', 'defaut_theme', 'defaut_frais']
+const CLES = ['plateforme_nom', 'plateforme_slogan', 'plateforme_logo', 'defaut_theme', 'defaut_frais', 'statistiques_visiteurs']
 const PAI = 'À la livraison\nAirtel Money\nMoov Money\nMynita\nOrange Money'
 const lignes = v => (v || '').split('|').join('\n')
 const versBarres = t => (t || '').split('\n').map(x => x.trim()).filter(Boolean).join('|')
@@ -61,6 +61,8 @@ export default function Plateforme({ toast, entreprises }) {
         <b>Moyens de paiement proposés aux clients</b>
         <span className="small">Un par ligne. La première ligne est le paiement à la livraison (sans transfert).</span>
         <textarea value={pai} onChange={e => setPai(e.target.value)} />
+        <b>Statistiques des visiteurs</b>
+        <label className="row" style={{ justifyContent: 'flex-start' }}><input type="checkbox" checked={(m.statistiques_visiteurs ?? '1') === '1'} onChange={e => setM({ ...m, statistiques_visiteurs: e.target.checked ? '1' : '0' })} />Compter les visites de façon anonyme (téléphone, pages vues)</label>
         <b>Valeurs de départ des nouvelles entreprises</b>
         <label className="small">Thème de départ<select value={m.defaut_theme ?? 'pharma'} onChange={e => setM({ ...m, defaut_theme: e.target.value })}>{THEMES.map(t => <option key={t.id} value={t.id}>{t.nom}</option>)}</select></label>
         {champ('defaut_frais', 'Frais de livraison de départ (FCFA)', 'number')}
