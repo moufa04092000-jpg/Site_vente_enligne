@@ -4,7 +4,7 @@ import { sb } from './supabase'
 import config from './config.js'
 import { THEMES, appliquer } from './themes.js'
 import { parler } from './voix.js'
-import { Sheet, Auth, AideInstall, versCfg, NouveauMotDePasse, ReinitMotDePasse } from './ui.jsx'
+import { Sheet, Auth, AideInstall, versCfg, NouveauMotDePasse, ReinitMotDePasse, AuRevoir, Power, fermerApp } from './ui.jsx'
 import Fond from './Fond.jsx'
 import Gestion from './Gestion.jsx'
 import Caisse from './Caisse.jsx'
@@ -15,7 +15,7 @@ import GuideVideo from './GuideVideo.jsx'
 import { guideAdmin } from './guides.js'
 import { manifestePour } from './manifeste.js'
 import { chargerModeles, listeModeles } from './modeles.js'
-import { lire, ecrire, synchroniserFile, protegerStockage } from './hors-ligne.js'
+import { lire, ecrire, synchroniserFile, protegerStockage, FILE } from './hors-ligne.js'
 
 const NAV0 = { p: 'gestion', m: '' }
 const debloquerSon = () => {
@@ -101,6 +101,8 @@ export default function Admin() {
   const [recup, setRecup] = useState(false)
   const [enLigne, setEnLigne] = useState(navigator.onLine)
   const [ongletSuper, setOngletSuper] = useState('entreprises')
+  const [parti, setParti] = useState(false)
+  const [enAttente, setEnAttente] = useState(0)
 
   const super_ = profil?.role === 'superadmin'
   const vendeur = profil?.role === 'vendeur'
@@ -237,6 +239,7 @@ export default function Admin() {
     <button className="btn o" onClick={testerFermee}>📴 Tester l’alerte application fermée</button>
   </div>
   const recharger = () => { chargerListe(); charger() }
+  const ouvrirQuitter = async () => { setEnAttente(((await lire(FILE)) || []).length); go({ p: nav.p, m: 'quitter' }) }
   const horsLigneMsg = <div className="pan"><div className="box">📴 Hors connexion : seule la Caisse fonctionne. Les ventes sont gardées sur ce téléphone et envoyées dès le retour d’Internet.</div></div>
 
   const page = () => {
@@ -261,7 +264,7 @@ export default function Admin() {
       <button className="btn o" onClick={basculerVoix}>{voix ? '🔇 Désactiver' : '🔔 Activer'} la lecture vocale des alertes</button>
       <button className="btn o" onClick={() => go({ p: nav.p, m: 'installer' })}>📲 Installer l’application</button>
       {ent && <a className="btn o" href={`/?e=${ent.slug}`} target="_blank" rel="noreferrer">🛍️ Voir l’application client</a>}
-      <button className="btn o" onClick={() => sb.auth.signOut()}>Se déconnecter</button>
+      <button className="btn o" onClick={ouvrirQuitter}>🚪 Quitter ou se déconnecter</button>
     </div>
     if (!ent) return super_ ? <Entreprises liste={liste} courant={entId} toast={toast} recharger={recharger} choisir={choisir} /> : <div className="pan"><div className="box">Votre compte n’est lié à aucune entreprise. Contactez l’administrateur général.</div></div>
     if (nav.p === 'caisse') return <Caisse ent={ent} cats={cats} toast={toast} enLigne={enLigne} voirRecu={c => { setRecu(c); go({ p: nav.p, m: 'recu' }) }} />
@@ -273,11 +276,13 @@ export default function Admin() {
     </>
   }
 
+  if (parti) return <AuRevoir nom={ent?.nom} retour={() => setParti(false)} />
   return (<>
     <Fond scene={scene} />
     <header className="bar">
       <span className="logo">{cfg.logo && <img className="lg" src={cfg.logo} alt="" />}{ent ? ent.nom : config.nom} · {vendeur ? 'Caisse' : 'Gestion'}</span>
       {!['gestion', 'caisse'].includes(nav.p) && <button className="btn o sm" onClick={fermer}>← Retour</button>}
+      {user && <button className="ic" aria-label="Quitter" onClick={ouvrirQuitter}><Power /></button>}
     </header>
     {!enLigne && <div className="hors">📴 Hors connexion : la Caisse continue de fonctionner. Les ventes sont gardées sur ce téléphone et envoyées dès le retour d’Internet.</div>}
     <div className="toasts"><AnimatePresence>{toasts.map(t => (
@@ -294,6 +299,7 @@ export default function Admin() {
     </nav>
     <AnimatePresence>
       {nav.m === 'installer' && <Sheet key="i" close={fermer}><AideInstall evt={installEvt} installer={installer} /></Sheet>}
+      {nav.m === 'quitter' && <Sheet key="q" close={fermer}><h2>Quitter</h2>{enAttente > 0 && <div className="box nl"><b>{enAttente} vente(s) pas encore envoyée(s)</b><span className="small">Elles restent gardées sur ce téléphone. Reconnectez-vous avec Internet pour les envoyer.</span></div>}<button className="btn y" onClick={() => fermerApp(() => setParti(true))}>🚪 Quitter l’application</button><button className="btn o" onClick={() => { sb.auth.signOut(); fermer() }}>Se déconnecter</button><button className="btn o" onClick={fermer}>Rester</button></Sheet>}
       {nav.m === 'recu' && recu && <Sheet key="r" close={fermer}><Recu c={recu} cfg={cfg} /></Sheet>}
     </AnimatePresence>
   </>)

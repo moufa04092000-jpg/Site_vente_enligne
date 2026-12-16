@@ -147,3 +147,17 @@ export function AideInstall({ evt, installer, nom }) {
 
 import { modele } from './modeles.js'
 export const versCfg = (e, base) => ({ ...base, id: e.id, slug: e.slug, type: e.type, nom: e.nom, slogan: e.slogan || modele(e.type).slogan, ville: e.ville || '', whatsapp: e.whatsapp || base.whatsapp, paiementNumero: e.paiement_numero || '', theme: e.theme || base.theme, logo: e.logo, frais_livraison: e.frais_livraison || 0 })
+
+export const Power = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M12 3v9" /><path d="M6.4 6.6a8 8 0 1 0 11.2 0" /></svg>
+)
+export const fermerApp = apres => { try { window.close() } catch {} setTimeout(apres, 400) }
+export function AuRevoir({ nom, retour }) {
+  return (
+    <div className="pan" style={{ minHeight: '80vh', justifyContent: 'center', textAlign: 'center' }}>
+      <h2>À bientôt{nom ? ' · ' + nom : ''} 👋</h2>
+      <span>Vous pouvez fermer l’application : touchez le bouton retour du téléphone jusqu’à sortir, ou balayez l’application dans la liste des applications récentes.</span>
+      <button className="btn" onClick={retour}>Revenir à l’application</button>
+    </div>
+  )
+}

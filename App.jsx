@@ -4,7 +4,7 @@ import { sb } from './supabase'
 import config from './config.js'
 import { appliquer } from './themes.js'
 import { parler, ecouter, ecouteDispo, analyser } from './voix.js'
-import { fcfa, Sheet, AideInstall, versCfg } from './ui.jsx'
+import { fcfa, Sheet, AideInstall, versCfg, AuRevoir, Power, fermerApp } from './ui.jsx'
 import Fond from './Fond.jsx'
 import Pubs from './Pubs.jsx'
 import Recu from './Recu.jsx'
@@ -104,6 +104,7 @@ export default function App() {
   const [photoVue, setPhotoVue] = useState(null)
   const [plat, setPlat] = useState({})
   const [enLigne, setEnLigne] = useState(navigator.onLine)
+  const [parti, setParti] = useState(false)
   const [, setTic] = useState(0)
   const paiements = plat.paiements ? plat.paiements.split('|').map(x => x.trim()).filter(Boolean) : PAIEMENTS
   const pay = payChoisi || paiements[0]
@@ -290,7 +291,7 @@ export default function App() {
         {ecoute && <p className="small" style={{ position: 'relative', color: '#fff' }}>Je vous écoute… dites par exemple : deux cahiers et un cachet.</p>}
       </motion.section>
       <Pubs pubs={pubs} />
-      <div className="tuiles">{[['🔍', 'Chercher', () => document.querySelector('.search')?.focus()], ['🎤', 'Commande vocale', micro], ['🚚', 'Suivre ma commande', () => go({ p: 'suivi', m: '' })], ['🛒', 'Mon panier', () => ouvrir('panier')], ['🛍️', 'Tout voir', () => { setCat(''); setQ('') }], ['🎬', 'Guide vidéo', () => go({ p: 'guide', m: '' })], ['📞', 'Appeler', () => { compter('appels'); window.location.href = 'tel:+' + String(cfg.whatsapp || '').replace(/\D/g, '') }], ['💬', 'WhatsApp', () => window.open('https://wa.me/' + cfg.whatsapp)], ['📤', 'Partager', () => window.open(partageApp)], ['🎙️', 'Message vocal', () => go({ p: 'vocal', m: '' })], ['📍', 'Boutiques proches', () => go({ p: 'boutiques', m: '' })], ...(cats.length > 1 ? [[mod.icone, cats[0].nom, () => setCat(cats[0].id)]] : []), ['🏪', 'Changer de boutique', () => { localStorage.removeItem('entreprise'); location.href = '/?choix=1' }], ...(estInstallee ? [] : [['📲', 'Installer', () => ouvrir('installer')]])].map(([e, l, f], i) => (
+      <div className="tuiles">{[['🔍', 'Chercher', () => document.querySelector('.search')?.focus()], ['🎤', 'Commande vocale', micro], ['🚚', 'Suivre ma commande', () => go({ p: 'suivi', m: '' })], ['🛒', 'Mon panier', () => ouvrir('panier')], ['🛍️', 'Tout voir', () => { setCat(''); setQ('') }], ['🎬', 'Guide vidéo', () => go({ p: 'guide', m: '' })], ['📞', 'Appeler', () => { compter('appels'); window.location.href = 'tel:+' + String(cfg.whatsapp || '').replace(/\D/g, '') }], ['💬', 'WhatsApp', () => window.open('https://wa.me/' + cfg.whatsapp)], ['📤', 'Partager', () => window.open(partageApp)], ['🎙️', 'Message vocal', () => go({ p: 'vocal', m: '' })], ['📍', 'Boutiques proches', () => go({ p: 'boutiques', m: '' })], ...(cats.length > 1 ? [[mod.icone, cats[0].nom, () => setCat(cats[0].id)]] : []), ['🏪', 'Changer de boutique', () => { localStorage.removeItem('entreprise'); location.href = '/?choix=1' }], ['🚪', 'Quitter', () => ouvrir('quitter')], ...(estInstallee ? [] : [['📲', 'Installer', () => ouvrir('installer')]])].map(([e, l, f], i) => (
         <motion.button key={l} className="tuile" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * .04 }} whileTap={{ scale: .93 }} onClick={f}><i>{e}</i>{l}</motion.button>))}</div>
       <div className="chips">
         <button className={'chip' + (!cat ? ' on' : '')} onClick={() => setCat('')}>Tout</button>
@@ -311,6 +312,7 @@ export default function App() {
     </>)
   }
 
+  if (parti) return <AuRevoir nom={cfg.nom} retour={() => setParti(false)} />
   if (!ent) return (<>
     <Fond scene="foret" />
     <header className="bar"><span className="logo">{plat.logo && <img className="lg" src={plat.logo} alt="" />}{plat.nom || config.nom}</span></header>
@@ -329,6 +331,7 @@ export default function App() {
     <header className="bar">
       <span className="logo">{cfg.logo && <img className="lg" src={cfg.logo} alt="" />}{cfg.nom}</span>
       {nav.p !== 'accueil' && <button className="btn o sm" onClick={fermer}>← Retour</button>}
+      <button className="ic" aria-label="Quitter" onClick={() => ouvrir('quitter')}><Power /></button>
     </header>
     {!enLigne && <div className="hors">📴 Hors connexion : vous pouvez regarder les produits ; commander demande Internet.</div>}
     <div className="toasts"><AnimatePresence>{toasts.map(t => (
@@ -368,6 +371,7 @@ export default function App() {
       </Sheet>}
       {nav.m === 'installer' && <Sheet key="i" close={fermer}><AideInstall evt={installEvt} installer={installer} nom={cfg.nom} /></Sheet>}
       {nav.m === 'photo' && photoVue && <Sheet key="ph" close={fermer}><img src={photoVue} alt="" style={{ width: '100%', borderRadius: 12 }} /></Sheet>}
+      {nav.m === 'quitter' && <Sheet key="q" close={fermer}><h2>Quitter l’application ?</h2><span>Votre panier sera perdu si vous n’avez pas encore commandé.</span><button className="btn y" onClick={() => fermerApp(() => setParti(true))}>Oui, quitter</button><button className="btn o" onClick={fermer}>Non, rester</button></Sheet>}
       {nav.m === 'recu' && recu && <Sheet key="r" close={fermer}><Recu c={recu} cfg={cfg} /></Sheet>}
     </AnimatePresence>
   </>)
