@@ -151,7 +151,11 @@ export const versCfg = (e, base) => ({ ...base, id: e.id, slug: e.slug, type: e.
 export const Power = () => (
   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M12 3v9" /><path d="M6.4 6.6a8 8 0 1 0 11.2 0" /></svg>
 )
-export const fermerApp = apres => { try { window.close() } catch {} setTimeout(apres, 400) }
+export const fermerApp = apres => {
+  try { window.close() } catch {}
+  try { if (/android/i.test(navigator.userAgent)) location.href = 'intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.HOME;end' } catch {}
+  setTimeout(apres, 700)
+}
 export function AuRevoir({ nom, retour }) {
   return (
     <div className="pan" style={{ minHeight: '80vh', justifyContent: 'center', textAlign: 'center' }}>

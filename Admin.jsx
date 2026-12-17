@@ -97,6 +97,7 @@ export default function Admin() {
   const [alarme, setAlarme] = useState({ cmds: 0, stock: 0 })
   const [pause, setPause] = useState(0)
   const [push, setPush] = useState(false)
+  const [serveurPush, setServeurPush] = useState(null)
   const [, setTic] = useState(0)
   const [recup, setRecup] = useState(false)
   const [enLigne, setEnLigne] = useState(navigator.onLine)
@@ -226,6 +227,10 @@ export default function Admin() {
   }
   const alarmeOn = alarme.cmds > 0 || alarme.stock > 0
   useEffect(() => { navigator.serviceWorker?.ready.then(r => r.pushManager?.getSubscription()).then(a => setPush(!!a)).catch(() => {}) }, [perm])
+  const verifierServeur = async () => {
+    try { const r = await fetch(import.meta.env.VITE_SUPABASE_URL + '/functions/v1/push', { method: 'POST' }); setServeurPush(/non autoris/i.test(await r.text())) } catch { setServeurPush(false) }
+  }
+  useEffect(() => { if (nav.p === 'alertes' && enLigne) verifierServeur() }, [nav.p, enLigne])
   const testerAlerte = () => { debloquerSon(); alerter('Test d’alerte', ent?.nom); setTic(x => x + 1); toast('Test lancé : vous devez entendre un bip et sentir une vibration. Sinon, montez le volume des médias.') }
   const testerFermee = async () => { const { error } = await sb.rpc('tester_alerte'); toast(error ? error.message : 'Fermez l’application maintenant : une notification arrive dans quelques secondes.') }
   const son = window.sonCtx?.state === 'running'
@@ -233,7 +238,8 @@ export default function Admin() {
     <span>{perm === 'granted' ? '✅' : '⚠️'} Notifications du téléphone : {perm === 'granted' ? 'autorisées' : perm === 'denied' ? 'bloquées (Chrome > ⋮ > Paramètres > Paramètres du site > Notifications)' : 'pas encore autorisées'}</span>
     <span>{son ? '✅ Son prêt' : '⚠️ Son non débloqué : touchez « Activer »'}</span>
     <span>{'vibrate' in navigator ? '✅ Vibration disponible' : '⚠️ Vibration non disponible sur ce téléphone'}</span>
-    <span>{push ? '✅ Alertes application fermée : actives' : '⚠️ Alertes application fermée : non activées'}</span>
+    <span>{serveurPush === null ? '… Vérification du serveur d’alertes' : serveurPush ? '✅ Serveur d’alertes (fonction push) : prêt' : '⚠️ Serveur d’alertes : fonction « push » absente, ou « Verify JWT » encore activé'}</span>
+    <span>{push ? '✅ Ce téléphone reçoit les alertes application fermée' : '⚠️ Ce téléphone ne reçoit pas encore les alertes application fermée : touchez « Activer »'}</span>
     <button className="btn y" onClick={activerAlertes}>🔔 Activer les alertes</button>
     <button className="btn o" onClick={testerAlerte}>🔊 Tester le son et la vibration</button>
     <button className="btn o" onClick={testerFermee}>📴 Tester l’alerte application fermée</button>
@@ -299,7 +305,7 @@ export default function Admin() {
     </nav>
     <AnimatePresence>
       {nav.m === 'installer' && <Sheet key="i" close={fermer}><AideInstall evt={installEvt} installer={installer} /></Sheet>}
-      {nav.m === 'quitter' && <Sheet key="q" close={fermer}><h2>Quitter</h2>{enAttente > 0 && <div className="box nl"><b>{enAttente} vente(s) pas encore envoyée(s)</b><span className="small">Elles restent gardées sur ce téléphone. Reconnectez-vous avec Internet pour les envoyer.</span></div>}<button className="btn y" onClick={() => fermerApp(() => setParti(true))}>🚪 Quitter l’application</button><button className="btn o" onClick={() => { sb.auth.signOut(); fermer() }}>Se déconnecter</button><button className="btn o" onClick={fermer}>Rester</button></Sheet>}
+      {nav.m === 'quitter' && <Sheet key="q" close={fermer}><h2>Quitter</h2>{enAttente > 0 && <div className="box nl"><b>{enAttente} vente(s) pas encore envoyée(s)</b><span className="small">Elles restent gardées sur ce téléphone. Reconnectez-vous avec Internet pour les envoyer.</span></div>}<button className="btn y" onClick={() => fermerApp(() => setParti(true))}>🚪 Quitter l’application</button><button className="btn o" onClick={async () => { await Promise.race([sb.auth.signOut(), new Promise(r => setTimeout(r, 1500))]); fermerApp(() => setParti(true)) }}>⏻ Se déconnecter et quitter</button><button className="btn o" onClick={fermer}>Rester</button></Sheet>}
       {nav.m === 'recu' && recu && <Sheet key="r" close={fermer}><Recu c={recu} cfg={cfg} /></Sheet>}
     </AnimatePresence>
   </>)
